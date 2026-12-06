@@ -8,8 +8,16 @@ let browser;
 let context;
 let page;
 let uploads;
+let downloads;
+let cloudSlots;
+let remoteSave;
 let releaseSlots;
 let releaseUpload;
+let releaseDownload;
+
+function cloudCopy(slot, hash, name, day) {
+  return { slot, exists: true, hash, summary: { name, day, chapter: 1, cats: 1 } };
+}
 
 before(async () => {
   server = await createServer({ server: { host: '127.0.0.1', port: 0 }, logLevel: 'error' });
@@ -22,8 +30,11 @@ after(async () => {
 });
 beforeEach(async () => {
   uploads = [];
+  downloads = [];
+  cloudSlots = [cloudCopy(1, 'remote', 'Remote guild', 5), cloudCopy(2, 'remote-2', 'Cloud slot two', 7)];
   releaseSlots = undefined;
   releaseUpload = undefined;
+  releaseDownload = undefined;
   context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   page = await context.newPage();
   page.setDefaultTimeout(5000);
@@ -37,29 +48,39 @@ beforeEach(async () => {
     const path = new URL(request.url()).pathname;
     let body;
     let status = 200;
-    if (path === '/api/auth/me') body = { user: { id: 'panel-player', email: 'player@example.test' } };
+    if (path === '/api/auth/me') body = { user: { id: 'panel-player', email: 'player@example.test', emailVerified: true } };
     else if (path === '/api/saves/slots') {
       if (releaseSlots) await releaseSlots.promise;
-      body = { slots: [{ slot: 1, exists: true, hash: 'remote', summary: { name: 'Remote guild', day: 1, chapter: 1, cats: 1 } }] };
+      body = { slots: cloudSlots };
     } else if (request.method() === 'PUT') {
       uploads.push(request.postDataJSON());
       if (releaseUpload) ({ body, status } = await releaseUpload.promise);
       else body = { ok: true, hash: 'uploaded', status: 'fast-forward' };
+    } else if (path.startsWith('/api/saves/slots/')) {
+      const slot = Number(path.split('/').at(-1));
+      downloads.push(slot);
+      if (releaseDownload) await releaseDownload.promise;
+      const copy = cloudSlots.find((summary) => summary.slot === slot);
+      body = copy ? { ...copy, save: { ...remoteSave, playerCatName: copy.summary.name, day: copy.summary.day } } : { exists: false };
     } else body = { ok: true };
     await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
   });
   await page.goto(origin);
-  await page.evaluate(async () => {
+  remoteSave = await page.evaluate(async () => {
     const Cloud = await import('/src/systems/CloudSync.ts');
     const Panel = await import('/src/ui/CloudPanel.ts');
     const Saves = await import('/src/systems/SaveManager.ts');
     const { initSessionFlow } = await import('/src/systems/SessionFlow.ts');
     const { eventBus } = await import('/src/utils/events.ts');
+    const { showToast } = await import('/src/ui/feedback.ts');
+    const { getCurrentSessionMs, startPlaytimeSession } = await import('/src/systems/PlaytimeTracker.ts');
     let save = Saves.createDefaultSave('First guild');
     const checkpoints = [];
+    const activations = [];
+    const overlayLayer = document.getElementById('overlay-layer');
     const noop = () => {};
     const session = initSessionFlow({
-      overlayLayer: document.getElementById('overlay-layer'),
+      overlayLayer,
       getGameState: () => save, setGameState: (s) => { save = s; },
       createDefaultSave: Saves.createDefaultSave,
       rawSaveGame: (s) => { checkpoints.push(s.playerCatName); Saves.saveGame(s); },
@@ -71,12 +92,15 @@ beforeEach(async () => {
     });
     Saves.saveToSlot(1, save);
     Panel.initCloudPanel({
-      overlayLayer: document.getElementById('overlay-layer'), showToast: noop,
+      overlayLayer, showToast: (message) => showToast(overlayLayer, message),
       getGameState: () => save, saveGame: session.saveGame, setGameState: (s) => { save = s; },
       switchScene: noop, getActiveSlot: session.getActiveSlot, reopenMenu: noop,
     });
-    window.fixture = { Cloud, Panel, Saves, checkpoints,
+    eventBus.on('game-loaded', (loaded) => activations.push(loaded.playerCatName));
+    window.fixture = { Cloud, Panel, Saves, checkpoints, activations, getCurrentSessionMs, startPlaytimeSession,
+      activeName: () => save.playerCatName,
       advance: () => { save.day = 4; },
+      persistDay: (day) => { save.day = day; session.saveGame(save); },
       switchGuild: (slot) => {
         save = Saves.createDefaultSave('Second guild');
         eventBus.emit('active-slot', slot);
@@ -84,11 +108,13 @@ beforeEach(async () => {
       },
     };
     await Cloud.refreshAuth();
+    return Saves.createDefaultSave('Cloud guild');
   });
 });
 afterEach(async () => {
   releaseSlots?.resolve();
   releaseUpload?.resolve({ body: { ok: true, hash: 'cleanup' }, status: 200 });
+  releaseDownload?.resolve();
   await context?.close();
 });
 
@@ -101,6 +127,18 @@ function deferred() {
 async function showPanel() {
   await page.evaluate(() => window.fixture.Panel.showCloudPanel());
   await page.locator('#cloud-upload').waitFor();
+}
+
+async function openTitlePicker() {
+  const origin = new URL(page.url()).origin;
+  await page.unroute(`${origin}/`);
+  await page.route('https://analytics.stephens.page/**', (route) => route.fulfill({ status: 204 }));
+  await page.reload();
+  await page.waitForFunction(() => window.__clowderGame?.scene.isActive('TitleScene'));
+  const canvas = await page.locator('#game-container canvas').boundingBox();
+  assert.ok(canvas);
+  await page.mouse.click(canvas.x + canvas.width / 2, canvas.y + 470 * canvas.height / 844);
+  await page.getByText('Choose a Save', { exact: true }).waitFor();
 }
 
 test('manual action checkpoints and uploads the live save through the session interface', { timeout: 20000 }, async () => {
@@ -164,4 +202,114 @@ test('a stale conflict choice cannot checkpoint the previous guild into the acti
   });
   assert.deepEqual(await page.evaluate(() => window.fixture.checkpoints), []);
   assert.equal(await page.evaluate(() => window.fixture.Saves.loadFromSlot(2).playerCatName), 'Second guild');
+});
+
+test('the title picker downloads into the chosen empty slot and keeps the picker open', { timeout: 20000 }, async () => {
+  await openTitlePicker();
+  await page.getByRole('button', { name: /Download cloud save.*Cloud slot two/ }).click();
+  await page.getByRole('button', { name: /Slot 2: Cloud slot two.*Day 7/ }).waitFor();
+  await page.getByText('☁ Cloud: in sync').waitFor();
+  assert.deepEqual(downloads, [2]);
+  assert.equal(await page.evaluate(async () => {
+    const { loadFromSlot } = await import('/src/systems/SaveManager.ts');
+    return loadFromSlot(1).playerCatName;
+  }), 'First guild');
+});
+
+test('the title picker offers to check again when a slot is occupied during download', { timeout: 20000 }, async () => {
+  await openTitlePicker();
+  releaseDownload = deferred();
+  const requested = page.waitForRequest('**/api/saves/slots/2');
+  await page.getByRole('button', { name: /Download cloud save.*Cloud slot two/ }).click();
+  await requested;
+  await page.evaluate(async () => {
+    const Saves = await import('/src/systems/SaveManager.ts');
+    Saves.saveToSlot(2, Saves.createDefaultSave('New local guild'));
+  });
+  releaseDownload.resolve();
+  await page.getByRole('button', { name: 'Check again' }).click();
+  await page.getByRole('button', { name: /Slot 2: New local guild/ }).waitFor();
+  assert.deepEqual(downloads, [2]);
+});
+
+async function showDownloadChoice() {
+  await showPanel();
+  await page.getByRole('button', { name: 'Download cloud save' }).click();
+  await page.getByRole('heading', { name: 'Cloud save conflict' }).waitFor();
+  assert.deepEqual(downloads, []);
+  return page.getByRole('button', { name: 'Use the cloud copy on this device' });
+}
+
+for (const outcome of ['loaded', 'loaded with warning', 'write refused']) {
+  test(`the menu reports a confirmed download as ${outcome}`, { timeout: 20000 }, async () => {
+    const choose = await showDownloadChoice();
+    await page.evaluate((outcome) => {
+      const { Cloud, startPlaytimeSession } = window.fixture;
+      let now = Date.now();
+      Date.now = () => now;
+      startPlaytimeSession();
+      now += 20000;
+      Cloud.markPending(1);
+      if (outcome === 'loaded with warning') {
+        const removeItem = Storage.prototype.removeItem;
+        Storage.prototype.removeItem = function (key) {
+          if (key === 'clowder_cloud_slot_1_pending') throw new Error('Pending cleanup refused');
+          return removeItem.call(this, key);
+        };
+      } else if (outcome === 'write refused') {
+        const setItem = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (key, value) {
+          if (key === 'clowder_save_slot_1') throw new Error('Slot write refused');
+          return setItem.call(this, key, value);
+        };
+      }
+    }, outcome);
+    await choose.click();
+    if (outcome === 'write refused') {
+      await page.getByText('Could not save the download or its backup. Your local save was kept.').waitFor();
+      assert.deepEqual(await page.evaluate(() => {
+        const { activeName, activations, Cloud, Saves } = window.fixture;
+        return [activeName(), Saves.loadFromSlot(1).playerCatName, activations, Cloud.hasPending(1)];
+      }), ['First guild', 'First guild', [], true]);
+    } else {
+      const message = outcome === 'loaded' ? 'Cloud save loaded' : 'Cloud save loaded. Sync status could not be saved.';
+      await page.getByText(message, { exact: true }).waitFor();
+      assert.deepEqual(await page.evaluate(() => {
+        const { activeName, activations, Cloud, Saves, getCurrentSessionMs } = window.fixture;
+        const persisted = Saves.loadFromSlot(1);
+        return [
+          activeName(), persisted.playerCatName, persisted.day, activations,
+          Cloud.compareSlot(1, { slot: 1, exists: true, hash: 'remote' }).state,
+          persisted.totalPlaytimeMs, getCurrentSessionMs(),
+        ];
+      }), ['Remote guild', 'Remote guild', 5, ['Remote guild'], 'in-sync', 0, 0]);
+    }
+    assert.deepEqual(downloads, [1]);
+  });
+}
+
+test('a stale confirmation presents new local and cloud copies before asking again', { timeout: 20000 }, async () => {
+  const choose = await showDownloadChoice();
+  await page.evaluate(() => window.fixture.persistDay(4));
+  cloudSlots[0] = cloudCopy(1, 'updated-remote', 'Updated cloud guild', 8);
+  await choose.click();
+  await page.getByText(/Updated cloud guild — Day 8/).waitFor();
+  await page.getByText(/First guild — Day 4/).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.fixture.activations), []);
+  assert.deepEqual(downloads, [1]);
+  await choose.click();
+  await page.getByText('Cloud save loaded', { exact: true }).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.fixture.activations), ['Updated cloud guild']);
+});
+
+test('a persisted download cannot activate a guild after the player switches slots', { timeout: 20000 }, async () => {
+  const choose = await showDownloadChoice();
+  releaseDownload = deferred();
+  const requested = page.waitForRequest('**/api/saves/slots/1');
+  await choose.click();
+  await requested;
+  await page.evaluate(() => window.fixture.switchGuild(2));
+  releaseDownload.resolve();
+  await page.waitForFunction(() => window.fixture.Saves.loadFromSlot(1).playerCatName === 'Remote guild');
+  assert.deepEqual(await page.evaluate(() => [window.fixture.activeName(), window.fixture.activations]), ['Second guild', []]);
 });

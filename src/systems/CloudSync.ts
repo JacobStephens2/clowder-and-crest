@@ -20,11 +20,11 @@ import { isNative } from './NativeFeatures';
 import {
   loadFromSlot,
   readSlot,
-  saveToSlot,
+  replaceSlotFromCloud,
   validateAndSanitizeSave,
-  backupSlotBeforeCloudOverwrite,
   SAVE_VERSION,
   type SaveData,
+  type SlotRevision,
 } from './SaveManager';
 
 // ──── Types ────
@@ -67,11 +67,28 @@ export interface PushResult {
   error?: string;
 }
 
-export interface PullResult {
-  ok: boolean;
-  save?: SaveData;
-  error?: 'version-skew' | 'invalid' | 'absent' | 'network' | 'auth';
-}
+const downloadDetails = Symbol('Cloud download offer');
+export type DownloadOffer = {
+  readonly slot: number;
+  readonly [downloadDetails]: {
+    userId: string;
+    identity: number;
+    generation: number;
+    revision: SlotRevision;
+    hash: string;
+    reason: 'download' | 'conflict';
+  };
+};
+
+type DownloadBlock = 'stale' | 'local-unavailable' | 'occupied' | 'storage';
+type DownloadPreparation =
+  | { status: 'blocked'; error: DownloadBlock }
+  | { status: 'ready'; offer: DownloadOffer }
+  | { status: 'confirmation-required'; offer: DownloadOffer; local: SaveData | null };
+
+export type DownloadResult =
+  | { ok: true; save: SaveData; syncWarning: boolean }
+  | { ok: false; error: DownloadBlock | 'version-skew' | 'invalid' | 'network' };
 
 // ──── Local metadata keys ────
 
@@ -365,38 +382,50 @@ export function hasPending(slot: number): boolean {
 // ──── Cloud reads ────
 
 export async function fetchCloudSlots(): Promise<CloudSlotSummary[] | null> {
+  if (!isSignedIn()) return null;
+  const identity = identityGeneration;
   const res = await api('GET', '/api/saves/slots');
-  if (res.status !== 200 || !Array.isArray(res.data?.slots)) return null;
-  return res.data.slots as CloudSlotSummary[];
+  if (identity !== identityGeneration || !isSignedIn() ||
+      res.status !== 200 || !Array.isArray(res.data?.slots)) return null;
+  const slots: CloudSlotSummary[] = res.data.slots.filter((summary: unknown) => summary && typeof summary === 'object');
+  for (const summary of slots) summaryIdentities.set(summary, identity);
+  return slots;
 }
+
+const summaryIdentities = new WeakMap<CloudSlotSummary, number>();
 
 // ──── Compare ────
 
 /** Classify a slot's local vs cloud relationship. Pure read; no writes. */
 export function compareSlot(slot: number, cloud: CloudSlotSummary | undefined): SlotSyncStatus {
   if (authState.status === 'offline') return { slot, state: 'offline', cloud };
-  if (authState.status !== 'signed-in') return { slot, state: 'no-account', cloud };
+  if (!isSignedIn()) return { slot, state: 'no-account', cloud };
 
-  const local = loadFromSlot(slot);
-  const localExists = !!local;
-  const cloudExists = !!cloud?.exists;
+  const local = readSlot(slot);
+  if (local.status === 'unavailable') return { slot, state: 'error', cloud };
+  try {
+    return { slot, state: compareCopies(slot, local.save, cloud), cloud };
+  } catch {
+    return { slot, state: 'error', cloud };
+  }
+}
 
-  if (!localExists && !cloudExists) return { slot, state: 'empty', cloud };
-  if (!localExists && cloudExists) return { slot, state: 'cloud-only', cloud };
-  if (localExists && !cloudExists) return { slot, state: 'local-only', cloud };
+function compareCopies(slot: number, local: SaveData | null, cloud: CloudSlotSummary | undefined): SlotSyncState {
+  if (!local) return cloud?.exists ? 'cloud-only' : 'empty';
+  if (!cloud?.exists) return 'local-only';
 
   // Both exist — use the 3-way baseline.
-  const curLocal = localHash(local as SaveData);
-  const curCloud = cloud!.hash || '';
+  const curLocal = localHash(local);
+  const curCloud = cloud.hash || '';
   const baseLocal = localStorage.getItem(kLocalHash(slot));
   const baseCloud = getCloudBaseHash(slot);
   const localChanged = curLocal !== baseLocal;
   const cloudChanged = curCloud !== baseCloud;
 
-  if (!localChanged && !cloudChanged) return { slot, state: 'in-sync', cloud };
-  if (!localChanged && cloudChanged) return { slot, state: 'cloud-newer', cloud };
-  if (localChanged && !cloudChanged) return { slot, state: 'local-newer', cloud };
-  return { slot, state: 'diverged', cloud };
+  if (!localChanged && !cloudChanged) return 'in-sync';
+  if (!localChanged && cloudChanged) return 'cloud-newer';
+  if (localChanged && !cloudChanged) return 'local-newer';
+  return 'diverged';
 }
 
 // ──── Push ────
@@ -532,7 +561,9 @@ async function sendUpload(upload: Upload, lane: UploadLane): Promise<PushResult>
     if (res.status === 409) {
       stopAutomaticUploads(lane);
       const d = res.data?.detail || {};
-      return { ok: false, conflict: { slot, exists: true, hash: d.remoteHash, serverUpdatedAt: d.serverUpdatedAt, deviceId: d.deviceId, summary: d.remoteSummary } };
+      const conflict = { slot, exists: true, hash: d.remoteHash, serverUpdatedAt: d.serverUpdatedAt, deviceId: d.deviceId, summary: d.remoteSummary };
+      summaryIdentities.set(conflict, upload.identity);
+      return { ok: false, conflict };
     }
     if (res.status !== 200 || !res.data?.ok || typeof res.data.hash !== 'string') {
       return { ok: false, error: typeof res.data?.detail === 'string' ? res.data.detail : 'Upload failed' };
@@ -548,22 +579,60 @@ async function sendUpload(upload: Upload, lane: UploadLane): Promise<PushResult>
   }
 }
 
-// ──── Pull ────
+// ──── Download ────
 
-/** Download a slot's cloud save and write it locally, backing up the existing
- *  local slot first. Refuses a save whose version is newer than this client
- *  (forward-only migration) and refuses one that fails sanitization. `reason`
- *  tags the local backup. Does NOT load it into the running game — the caller
- *  decides that. */
-export async function pullSlot(slot: number, opts: { reason: string }): Promise<PullResult> {
-  if (authState.status !== 'signed-in') return { ok: false, error: 'auth' };
-  const identity = identityGeneration;
-  const generation = laneFor(slot).generation;
+/** Use the cloud summary shown by the caller and one persisted Save slot read. */
+export function prepareDownload(
+  slot: number, cloud: CloudSlotSummary, mode: 'empty-slot' | 'menu' | 'conflict',
+): DownloadPreparation {
+  const { userId } = authState;
+  if (!isSignedIn() || !userId || summaryIdentities.get(cloud) !== identityGeneration ||
+      cloud.slot !== slot || !cloud.exists || typeof cloud.hash !== 'string' || !cloud.hash) {
+    return { status: 'blocked', error: 'stale' };
+  }
+
+  const local = readSlot(slot);
+  if (local.status === 'unavailable') return { status: 'blocked', error: 'local-unavailable' };
+  if (mode === 'empty-slot' && local.status === 'loaded') return { status: 'blocked', error: 'occupied' };
+
+  let confirm = mode === 'conflict';
+  if (mode === 'menu' && local.save) {
+    try {
+      const state = compareCopies(slot, local.save, cloud);
+      confirm = state === 'local-newer' || state === 'diverged';
+    } catch {
+      return { status: 'blocked', error: 'storage' };
+    }
+  }
+  const offer: DownloadOffer = {
+    slot,
+    [downloadDetails]: {
+      userId, identity: identityGeneration, generation: laneFor(slot).generation,
+      revision: local.revision, hash: cloud.hash, reason: confirm ? 'conflict' : 'download',
+    },
+  };
+  if (confirm) return { status: 'confirmation-required', offer, local: local.save };
+  return { status: 'ready', offer };
+}
+
+function isCurrentDownload(offer: DownloadOffer): boolean {
+  const details = offer[downloadDetails];
+  return isSignedIn() && authState.userId === details.userId &&
+    identityGeneration === details.identity && laneFor(offer.slot).generation === details.generation;
+}
+
+/** Commit the offered cloud copy, then update sync bookkeeping. The caller
+ *  can activate the returned checkpoint once its own session checks pass. */
+export async function applyDownload(offer: DownloadOffer): Promise<DownloadResult> {
+  const { slot } = offer;
+  const { hash, revision, reason } = offer[downloadDetails];
+  if (!isCurrentDownload(offer)) return { ok: false, error: 'stale' };
   const res = await api('GET', `/api/saves/slots/${slot}`);
-  if (identity !== identityGeneration || generation !== laneFor(slot).generation) return { ok: false, error: 'auth' };
+  if (!isCurrentDownload(offer)) return { ok: false, error: 'stale' };
   if (res.networkError) return { ok: false, error: 'network' };
-  if (res.status === 401) return { ok: false, error: 'auth' };
-  if (res.status !== 200 || !res.data?.exists || !res.data?.save) return { ok: false, error: 'absent' };
+  if (res.status === 401 || res.status === 404) return { ok: false, error: 'stale' };
+  if (res.status !== 200) return { ok: false, error: 'network' };
+  if (!res.data?.exists || res.data.hash !== hash) return { ok: false, error: 'stale' };
 
   const raw = res.data.save;
   // Version-skew refusal: a forward-only migration ladder cannot safely load a
@@ -574,13 +643,15 @@ export async function pullSlot(slot: number, opts: { reason: string }): Promise<
   const clean = validateAndSanitizeSave(raw);
   if (!clean) return { ok: false, error: 'invalid' };
 
-  // Back up the local slot BEFORE overwriting it, then write.
-  backupSlotBeforeCloudOverwrite(slot, opts.reason);
-  saveToSlot(slot, clean);
+  const replacement = replaceSlotFromCloud(revision, clean, reason);
+  if (replacement.status !== 'written') {
+    return { ok: false, error: replacement.status === 'changed' ? 'stale' : 'storage' };
+  }
   invalidateUploads(slot);
-  setSyncedMeta(slot, res.data.hash, localHash(clean));
-  localStorage.removeItem(kPending(slot));
-  return { ok: true, save: clean };
+  let syncWarning = false;
+  try { setSyncedMeta(slot, hash, localHash(replacement.checkpoint)); } catch { syncWarning = true; }
+  try { localStorage.removeItem(kPending(slot)); } catch { syncWarning = true; }
+  return { ok: true, save: replacement.checkpoint, syncWarning };
 }
 
 // ──── Cloud delete (manual only) ────

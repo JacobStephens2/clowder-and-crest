@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { hasSave, loadGame, saveGame, getSlotSummary, loadFromSlot, saveToSlot, deleteSlot, pruneExpiredBackups, getRecentBackup, restoreBackup, validateAndSanitizeSave } from '../systems/SaveManager';
+import { hasSave, loadGame, saveGame, getSlotSummary, readSlot, loadFromSlot, saveToSlot, deleteSlot, pruneExpiredBackups, getRecentBackup, restoreBackup, validateAndSanitizeSave } from '../systems/SaveManager';
 import { switchToTrackset } from '../systems/MusicManager';
 import { eventBus } from '../utils/events';
 import * as Cloud from '../systems/CloudSync';
@@ -13,6 +13,7 @@ import { showToast as renderToast } from '../ui/feedback';
 export class TitleScene extends Phaser.Scene {
   private rainGfx: Phaser.GameObjects.Graphics | null = null;
   private rainDrops: { x: number; y: number; speed: number; len: number }[] = [];
+  private slotPicker: HTMLElement | null = null;
 
   constructor() {
     super({ key: 'TitleScene' });
@@ -297,6 +298,8 @@ export class TitleScene extends Phaser.Scene {
       this.tweens.killAll();
       this.rainGfx = null;
       this.rainDrops = [];
+      this.slotPicker?.remove();
+      this.slotPicker = null;
     });
 
     eventBus.emit('hide-ui');
@@ -317,27 +320,35 @@ export class TitleScene extends Phaser.Scene {
     }
   }
 
-  private showSlotPicker(mode: 'load' | 'new'): void {
+  private showSlotPicker(mode: 'load' | 'new', notice?: string): void {
+    if (this.slotPicker?.isConnected) return;
     const overlay = document.createElement('div');
+    this.slotPicker = overlay;
     // Near-solid backdrop + blur so the title scene behind doesn't bleed through.
     overlay.style.cssText = 'position:fixed;inset:0;background:rgba(12,10,8,0.97);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px;';
 
     const title = mode === 'load' ? 'Choose a Save' : 'Choose a Slot';
     let html = `<div style="color:#c4956a;font-family:Georgia,serif;font-size:22px;margin-bottom:20px">${title}</div>`;
+    if (notice) {
+      html += `<div role="status" style="width:300px;margin-bottom:12px;color:#c8a06a;font-size:12px">${esc(notice)}</div>`;
+    }
 
     // Prune any backups older than the 48h retention window before we
     // surface the recovery option below.
     pruneExpiredBackups();
 
     for (let slot = 1; slot <= 3; slot++) {
-      const summary = getSlotSummary(slot);
-      if (summary) {
-        const label = `Slot ${slot}: ${esc(summary.name)} — Day ${summary.day}, Ch.${summary.chapter}, ${summary.cats} cats`;
+      const local = readSlot(slot);
+      if (local.save) {
+        const { playerCatName, day, chapter, cats } = local.save;
+        const label = `Slot ${slot}: ${esc(playerCatName)} — Day ${day}, Ch.${chapter}, ${cats.length} cats`;
         html += `<button class="slot-btn" data-slot="${slot}" style="display:block;width:300px;padding:12px;margin:6px 0;background:#2a2520;border:1px solid #6b5b3e;border-radius:6px;color:#c4956a;font-family:Georgia,serif;font-size:13px;cursor:pointer;text-align:left">${label}</button>`;
         // Delete button shows in BOTH modes (load + new). Previously
         // only showed in "new" mode, so players couldn't delete saves
         // from the Continue picker. Per user feedback (2026-04-15).
         html += `<button class="slot-del" data-slot="${slot}" style="display:block;width:300px;padding:4px;margin:0 0 8px 0;background:none;border:none;color:#8b4444;font-family:Georgia,serif;font-size:10px;cursor:pointer;text-align:center">Delete this save</button>`;
+      } else if (local.status === 'unavailable') {
+        html += `<div style="width:300px;padding:12px;margin:6px 0;color:#c8a06a;font-family:Georgia,serif;font-size:13px">Slot ${slot}: Local save unavailable</div>`;
       } else {
         if (mode === 'new') {
           html += `<button class="slot-btn" data-slot="${slot}" style="display:block;width:300px;padding:12px;margin:6px 0;background:#1a1614;border:1px dashed #3a3530;border-radius:6px;color:#6b5b3e;font-family:Georgia,serif;font-size:13px;cursor:pointer;text-align:left">Slot ${slot}: Empty</button>`;
@@ -445,18 +456,43 @@ export class TitleScene extends Phaser.Scene {
             line.style.color = '#c8a06a';
             break;
           case 'cloud-only': {
+            if (!cloud) break;
             line.innerHTML = '';
             const btn = document.createElement('button');
-            btn.textContent = '☁ Download cloud save into this slot';
+            btn.textContent = cloud.summary?.name
+              ? `☁ Download cloud save: ${cloud.summary.name}`
+              : '☁ Download cloud save into this slot';
             btn.style.cssText = 'display:block;width:300px;padding:6px;background:#16201c;border:1px solid #4a8a6a;border-radius:4px;color:#88ddbb;font-family:Georgia,serif;font-size:11px;cursor:pointer;text-align:center';
+            const checkAgain = (message: string) => {
+              const status = document.createElement('div');
+              status.role = 'status';
+              status.textContent = message;
+              line.prepend(status);
+              btn.disabled = false;
+              btn.textContent = 'Check again';
+              btn.addEventListener('click', () => {
+                overlay.remove();
+                this.showSlotPicker(mode);
+              });
+            };
             btn.addEventListener('click', async () => {
+              if (!overlay.isConnected) return;
+              const prepared = Cloud.prepareDownload(slot, cloud, 'empty-slot');
+              if (prepared.status !== 'ready') {
+                checkAgain('The local slot or cloud account changed.');
+                return;
+              }
               btn.disabled = true;
               btn.textContent = 'Downloading…';
-              const r = await Cloud.pullSlot(slot, { reason: 'download' });
-              if (r.ok) { overlay.remove(); this.showSlotPicker(mode); }
-              else if (r.error === 'version-skew') btn.textContent = 'Newer game version — update first';
-              else btn.textContent = 'Download failed';
-            });
+              const r = await Cloud.applyDownload(prepared.offer);
+              if (!overlay.isConnected) return;
+              if (r.ok) {
+                overlay.remove();
+                this.showSlotPicker(mode, r.syncWarning ? 'Cloud save downloaded. Sync status could not be saved.' : undefined);
+              } else if (r.error === 'version-skew') checkAgain('Newer game version — update first.');
+              else if (r.error === 'stale') checkAgain('The local slot, cloud copy, or account changed.');
+              else checkAgain('Download failed. The slot was kept as it was.');
+            }, { once: true });
             line.appendChild(btn);
             break;
           }
