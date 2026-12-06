@@ -414,6 +414,7 @@ for (const [label, local, error] of [
   ['occupied', JSON.stringify(createDefaultSave('New local guild')), 'occupied'],
   ['blank but unreadable', '', 'local-unavailable'],
   ['malformed', '{unreadable', 'local-unavailable'],
+  ['truncated', '{"day":1,"chapter":1}', 'local-unavailable'],
 ]) {
   test(`the title picker preserves a newly ${label} slot`, async () => {
     const cloud = await observeCloud();
@@ -425,6 +426,9 @@ for (const [label, local, error] of [
     replyWithDownload();
     assert.deepEqual(await download, { ok: false, error: 'stale' });
     assert.deepEqual(Cloud.prepareDownload(1, cloud, 'empty-slot'), { status: 'blocked', error });
+    if (error === 'local-unavailable') {
+      assert.deepEqual(Cloud.prepareDownload(1, cloud, 'menu'), { status: 'blocked', error });
+    }
     assert.equal(storage.getItem('clowder_save_slot_1'), local);
     assert.equal(getRecentCloudBackup(1), null);
   });
@@ -474,8 +478,63 @@ test('a confirmed offer preserves the exact previous bytes and does not charge o
   assert.equal(requests.filter((request) => request.body?.save).length, 0);
 });
 
+test('a local checkpoint written during backup is preserved', async () => {
+  const slotKey = 'clowder_save_slot_1';
+  const local = createDefaultSave('Displayed guild');
+  saveToSlot(1, local);
+  const { offer } = await prepareOffer('menu');
+  const newer = JSON.stringify({ ...local, day: 8 });
+  const setItem = storage.setItem.bind(storage);
+  mock.method(storage, 'setItem', (key, value) => {
+    setItem(key, value);
+    if (key.includes('.cloudbak.')) setItem(slotKey, newer);
+  });
+
+  const download = Cloud.applyDownload(offer);
+  replyWithDownload();
+  assert.deepEqual(await download, { ok: false, error: 'stale' });
+  assert.equal(storage.getItem(slotKey), newer);
+});
+
+test('repeated quota failures leave the original checkpoint without accumulating duplicate backups', async () => {
+  const slotKey = 'clowder_save_slot_1';
+  saveToSlot(1, createDefaultSave('Protected guild'));
+  const raw = storage.getItem(slotKey);
+  const setItem = storage.setItem.bind(storage);
+  mock.method(storage, 'setItem', (key, value) => {
+    if (key === slotKey) throw new DOMException('Storage quota exceeded', 'QuotaExceededError');
+    setItem(key, value);
+  });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const { offer } = await prepareOffer('menu');
+    const download = Cloud.applyDownload(offer);
+    replyWithDownload();
+    assert.deepEqual(await download, { ok: false, error: 'storage' });
+  }
+  assert.equal(storage.getItem(slotKey), raw);
+  assert.ok([...storage.store.keys()].filter((key) => key.includes('.cloudbak.')).length <= 1);
+});
+
+test('a copied offer cannot move a download or its Sync baseline to another slot', async () => {
+  const listing = Cloud.fetchCloudSlots();
+  requests[0].reply.resolve(response({ slots: [cloudCopy('same-copy', 1), cloudCopy('same-copy', 2)] }));
+  const summaries = await listing;
+  assert.ok(summaries?.[0]);
+  const prepared = Cloud.prepareDownload(1, summaries[0], 'empty-slot');
+  assert.equal(prepared.status, 'ready');
+  if (prepared.status !== 'ready') throw new Error('Expected an empty Save slot');
+
+  const download = Cloud.applyDownload({ ...prepared.offer, slot: 2 });
+  if (requests.length > 1) replyWithDownload(createDefaultSave('Same remote guild'), 'same-copy');
+  assert.deepEqual(await download, { ok: false, error: 'stale' });
+  assert.equal(requests.length, 1);
+  assert.equal(loadFromSlot(1), null);
+  assert.equal(loadFromSlot(2), null);
+  assert.equal(storage.getItem('clowder_cloud_slot_2_cloudhash'), null);
+});
+
 for (const change of ['local bytes', 'cloud hash', 'account', 'slot generation'] as const) {
-  test(`a confirmed offer goes stale when its ${change} changes in flight`, async () => {
+  test(`a change to ${change} in flight makes a confirmed offer stale`, async () => {
     const local = createDefaultSave('Displayed guild');
     const slotKey = 'clowder_save_slot_1';
     const original = JSON.stringify(local);
@@ -524,7 +583,7 @@ test('signing in again invalidates an offer and any summaries from the supersede
 });
 
 for (const failure of ['read', 'write', 'invalid', 'version-skew'] as const) {
-  test(`a ${failure} failure preserves the slot, Sync baseline and pending upload`, async () => {
+  test(`failure during ${failure} preserves the slot, Sync baseline and pending upload`, async () => {
     const local = createDefaultSave('Protected guild');
     saveToSlot(1, local);
     const baseline = Cloud.pushSlot(1, local, { reason: 'manual-upload' });

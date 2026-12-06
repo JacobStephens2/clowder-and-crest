@@ -67,18 +67,20 @@ export interface PushResult {
   error?: string;
 }
 
-const downloadDetails = Symbol('Cloud download offer');
+const downloadOffer = Symbol('Cloud download offer');
 export type DownloadOffer = {
   readonly slot: number;
-  readonly [downloadDetails]: {
-    userId: string;
-    identity: number;
-    generation: number;
-    revision: SlotRevision;
-    hash: string;
-    reason: 'download' | 'conflict';
-  };
+  readonly [downloadOffer]: true;
 };
+
+interface DownloadDetails {
+  userId: string;
+  identity: number;
+  generation: number;
+  revision: SlotRevision;
+  hash: string;
+  reason: 'download' | 'conflict';
+}
 
 type DownloadBlock = 'stale' | 'local-unavailable' | 'occupied' | 'storage';
 type DownloadPreparation =
@@ -581,6 +583,8 @@ async function sendUpload(upload: Upload, lane: UploadLane): Promise<PushResult>
 
 // ──── Download ────
 
+const offeredDownloads = new WeakMap<DownloadOffer, DownloadDetails>();
+
 /** Use the cloud summary shown by the caller and one persisted Save slot read. */
 export function prepareDownload(
   slot: number, cloud: CloudSlotSummary, mode: 'empty-slot' | 'menu' | 'conflict',
@@ -604,31 +608,29 @@ export function prepareDownload(
       return { status: 'blocked', error: 'storage' };
     }
   }
-  const offer: DownloadOffer = {
-    slot,
-    [downloadDetails]: {
-      userId, identity: identityGeneration, generation: laneFor(slot).generation,
-      revision: local.revision, hash: cloud.hash, reason: confirm ? 'conflict' : 'download',
-    },
-  };
+  const offer = Object.freeze<DownloadOffer>({ slot, [downloadOffer]: true });
+  offeredDownloads.set(offer, {
+    userId, identity: identityGeneration, generation: laneFor(slot).generation,
+    revision: local.revision, hash: cloud.hash, reason: confirm ? 'conflict' : 'download',
+  });
   if (confirm) return { status: 'confirmation-required', offer, local: local.save };
   return { status: 'ready', offer };
 }
 
-function isCurrentDownload(offer: DownloadOffer): boolean {
-  const details = offer[downloadDetails];
+function isCurrentDownload(slot: number, details: DownloadDetails): boolean {
   return isSignedIn() && authState.userId === details.userId &&
-    identityGeneration === details.identity && laneFor(offer.slot).generation === details.generation;
+    identityGeneration === details.identity && laneFor(slot).generation === details.generation;
 }
 
 /** Commit the offered cloud copy, then update sync bookkeeping. The caller
  *  can activate the returned checkpoint once its own session checks pass. */
 export async function applyDownload(offer: DownloadOffer): Promise<DownloadResult> {
   const { slot } = offer;
-  const { hash, revision, reason } = offer[downloadDetails];
-  if (!isCurrentDownload(offer)) return { ok: false, error: 'stale' };
+  const details = offeredDownloads.get(offer);
+  if (!details || !isCurrentDownload(slot, details)) return { ok: false, error: 'stale' };
+  const { hash, revision, reason } = details;
   const res = await api('GET', `/api/saves/slots/${slot}`);
-  if (!isCurrentDownload(offer)) return { ok: false, error: 'stale' };
+  if (!isCurrentDownload(slot, details)) return { ok: false, error: 'stale' };
   if (res.networkError) return { ok: false, error: 'network' };
   if (res.status === 401 || res.status === 404) return { ok: false, error: 'stale' };
   if (res.status !== 200) return { ok: false, error: 'network' };

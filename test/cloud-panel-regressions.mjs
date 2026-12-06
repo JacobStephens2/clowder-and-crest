@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { after, afterEach, before, beforeEach, test } from 'node:test';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
@@ -20,8 +21,10 @@ function cloudCopy(slot, hash, name, day) {
 }
 
 before(async () => {
-  server = await createServer({ server: { host: '127.0.0.1', port: 0 }, logLevel: 'error' });
-  await server.listen();
+  server = await createServer({ server: { host: '127.0.0.1' }, logLevel: 'error' });
+  const listening = once(server.httpServer, 'listening');
+  server.httpServer.listen(0, '127.0.0.1');
+  await listening;
   browser = await chromium.launch({ headless: true });
 });
 after(async () => {
@@ -230,6 +233,42 @@ test('the title picker offers to check again when a slot is occupied during down
   await page.getByRole('button', { name: 'Check again' }).click();
   await page.getByRole('button', { name: /Slot 2: New local guild/ }).waitFor();
   assert.deepEqual(downloads, [2]);
+});
+
+test('a malformed local slot leaves another title slot available for download', { timeout: 20000 }, async () => {
+  const raw = '{"day":1,"chapter":1}';
+  await page.evaluate((raw) => localStorage.setItem('clowder_save_slot_3', raw), raw);
+  await openTitlePicker();
+  await page.getByText('Slot 3: Local save unavailable', { exact: true }).waitFor();
+  await page.getByRole('button', { name: /Download cloud save.*Cloud slot two/ }).click();
+  await page.getByRole('button', { name: /Slot 2: Cloud slot two/ }).waitFor();
+  assert.equal(await page.evaluate(() => localStorage.getItem('clowder_save_slot_3')), raw);
+});
+
+test('the title picker keeps the active download and its warning visible', { timeout: 20000 }, async () => {
+  cloudSlots.push(cloudCopy(3, 'remote-3', 'Cloud slot three', 9));
+  await openTitlePicker();
+  releaseDownload = deferred();
+  await page.evaluate(() => {
+    const removeItem = Storage.prototype.removeItem;
+    Storage.prototype.removeItem = function (key) {
+      if (key === 'clowder_cloud_slot_3_pending') throw new Error('Pending cleanup refused');
+      return removeItem.call(this, key);
+    };
+  });
+
+  const requested = page.waitForRequest('**/api/saves/slots/3');
+  await page.getByRole('button', { name: /Download cloud save.*Cloud slot three/ }).click();
+  await requested;
+  const second = page.getByRole('button', { name: /Download cloud save.*Cloud slot two/ });
+  assert.equal(await second.isDisabled(), true);
+
+  releaseDownload.resolve();
+  await page.getByRole('button', { name: /Slot 3: Cloud slot three/ }).waitFor();
+  await page.getByRole('status').getByText(/Sync status could not be saved/).waitFor();
+  await second.click();
+  await page.getByRole('button', { name: /Slot 2: Cloud slot two/ }).waitFor();
+  assert.deepEqual(downloads, [3, 2]);
 });
 
 async function showDownloadChoice() {

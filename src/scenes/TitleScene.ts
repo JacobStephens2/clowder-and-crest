@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { hasSave, loadGame, saveGame, getSlotSummary, readSlot, loadFromSlot, saveToSlot, deleteSlot, pruneExpiredBackups, getRecentBackup, restoreBackup, validateAndSanitizeSave } from '../systems/SaveManager';
+import { hasSave, loadGame, saveGame, getSlotSummary, loadFromSlot, saveToSlot, deleteSlot, pruneExpiredBackups, getRecentBackup, restoreBackup, validateAndSanitizeSave } from '../systems/SaveManager';
 import { switchToTrackset } from '../systems/MusicManager';
 import { eventBus } from '../utils/events';
 import * as Cloud from '../systems/CloudSync';
@@ -220,7 +220,7 @@ export class TitleScene extends Phaser.Scene {
     const hasLegacy = hasSave();
 
     // Migrate legacy save to slot 1 if needed
-    if (hasLegacy && !getSlotSummary(1)) {
+    if (hasLegacy && getSlotSummary(1) === null) {
       const legacy = loadGame();
       if (legacy) saveToSlot(1, legacy);
     }
@@ -338,16 +338,15 @@ export class TitleScene extends Phaser.Scene {
     pruneExpiredBackups();
 
     for (let slot = 1; slot <= 3; slot++) {
-      const local = readSlot(slot);
-      if (local.save) {
-        const { playerCatName, day, chapter, cats } = local.save;
-        const label = `Slot ${slot}: ${esc(playerCatName)} — Day ${day}, Ch.${chapter}, ${cats.length} cats`;
+      const summary = getSlotSummary(slot);
+      if (summary && summary !== 'unavailable') {
+        const label = `Slot ${slot}: ${esc(summary.name)} — Day ${summary.day}, Ch.${summary.chapter}, ${summary.cats} cats`;
         html += `<button class="slot-btn" data-slot="${slot}" style="display:block;width:300px;padding:12px;margin:6px 0;background:#2a2520;border:1px solid #6b5b3e;border-radius:6px;color:#c4956a;font-family:Georgia,serif;font-size:13px;cursor:pointer;text-align:left">${label}</button>`;
         // Delete button shows in BOTH modes (load + new). Previously
         // only showed in "new" mode, so players couldn't delete saves
         // from the Continue picker. Per user feedback (2026-04-15).
         html += `<button class="slot-del" data-slot="${slot}" style="display:block;width:300px;padding:4px;margin:0 0 8px 0;background:none;border:none;color:#8b4444;font-family:Georgia,serif;font-size:10px;cursor:pointer;text-align:center">Delete this save</button>`;
-      } else if (local.status === 'unavailable') {
+      } else if (summary === 'unavailable') {
         html += `<div style="width:300px;padding:12px;margin:6px 0;color:#c8a06a;font-family:Georgia,serif;font-size:13px">Slot ${slot}: Local save unavailable</div>`;
       } else {
         if (mode === 'new') {
@@ -391,6 +390,10 @@ export class TitleScene extends Phaser.Scene {
           }
         } else {
           const existing = getSlotSummary(slot);
+          if (existing === 'unavailable') {
+            this.showSlotPicker(mode, 'The local save could not be read.');
+            return;
+          }
           if (existing) {
             if (!confirm(`Overwrite "${existing.name}"'s save?`)) return;
             deleteSlot(slot);
@@ -405,7 +408,7 @@ export class TitleScene extends Phaser.Scene {
         e.stopPropagation();
         const slot = parseInt((btn as HTMLElement).dataset.slot!, 10);
         const summary = getSlotSummary(slot);
-        if (summary && confirm(`Delete "${summary.name}"'s save?\n\nThe save will be backed up for 48 hours and can be recovered from the title screen during that window.`)) {
+        if (summary && summary !== 'unavailable' && confirm(`Delete "${summary.name}"'s save?\n\nThe save will be backed up for 48 hours and can be recovered from the title screen during that window.`)) {
           deleteSlot(slot);
           overlay.remove();
           this.showSlotPicker(mode);
@@ -442,6 +445,7 @@ export class TitleScene extends Phaser.Scene {
     if (!Cloud.isSignedIn()) return;
     Cloud.fetchCloudSlots().then((slots) => {
       if (!slots || !document.body.contains(overlay)) return;
+      const downloadButtons: HTMLButtonElement[] = [];
       for (let slot = 1; slot <= 3; slot++) {
         const line = overlay.querySelector<HTMLElement>(`.cloud-slot-line[data-slot="${slot}"]`);
         if (!line) continue;
@@ -463,6 +467,7 @@ export class TitleScene extends Phaser.Scene {
               ? `☁ Download cloud save: ${cloud.summary.name}`
               : '☁ Download cloud save into this slot';
             btn.style.cssText = 'display:block;width:300px;padding:6px;background:#16201c;border:1px solid #4a8a6a;border-radius:4px;color:#88ddbb;font-family:Georgia,serif;font-size:11px;cursor:pointer;text-align:center';
+            downloadButtons.push(btn);
             const checkAgain = (message: string) => {
               const status = document.createElement('div');
               status.role = 'status';
@@ -482,14 +487,18 @@ export class TitleScene extends Phaser.Scene {
                 checkAgain('The local slot or cloud account changed.');
                 return;
               }
-              btn.disabled = true;
+              // Completion redraws the picker, so let a single download own the result.
+              downloadButtons.forEach((button) => { button.disabled = true; });
               btn.textContent = 'Downloading…';
               const r = await Cloud.applyDownload(prepared.offer);
               if (!overlay.isConnected) return;
               if (r.ok) {
                 overlay.remove();
                 this.showSlotPicker(mode, r.syncWarning ? 'Cloud save downloaded. Sync status could not be saved.' : undefined);
-              } else if (r.error === 'version-skew') checkAgain('Newer game version — update first.');
+                return;
+              }
+              downloadButtons.forEach((button) => { button.disabled = false; });
+              if (r.error === 'version-skew') checkAgain('Newer game version — update first.');
               else if (r.error === 'stale') checkAgain('The local slot, cloud copy, or account changed.');
               else checkAgain('Download failed. The slot was kept as it was.');
             }, { once: true });

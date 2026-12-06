@@ -489,7 +489,8 @@ export function readSlot(slot: number): SlotReadResult {
     const revision = { [slotRevision]: { slot, raw } };
     if (raw === null) return { status: 'empty', save: null, revision };
     const data = JSON.parse(raw);
-    if (!data || typeof data.day !== 'number' || typeof data.chapter !== 'number') {
+    if (!data || typeof data.playerCatName !== 'string' ||
+        !Number.isFinite(data.day) || !Number.isFinite(data.chapter)) {
       return { status: 'unavailable', save: null };
     }
     return { status: 'loaded', save: migrateSaveData(data), revision };
@@ -570,21 +571,31 @@ type SlotReplacement =
 export function replaceSlotFromCloud(revision: SlotRevision, save: SaveData, reason: 'download' | 'conflict'): SlotReplacement {
   const { slot, raw } = revision[slotRevision];
   const key = `${SLOT_PREFIX}${slot}`;
+  let backupKey: string | undefined;
   try {
-    if (localStorage.getItem(key) !== raw) return { status: 'changed' };
-
     const timestamp = Date.now();
     const serialized = JSON.stringify({ ...save, lastPlayedTimestamp: timestamp });
     const checkpoint: SaveData = JSON.parse(serialized);
+    if (localStorage.getItem(key) !== raw) return { status: 'changed' };
     if (raw !== null) {
       const prefix = `${key}.cloudbak.${reason}.`;
       let backupTime = timestamp;
       while (localStorage.getItem(prefix + backupTime) !== null) backupTime++;
-      localStorage.setItem(prefix + backupTime, raw);
+      const candidate = prefix + backupTime;
+      localStorage.setItem(candidate, raw);
+      backupKey = candidate;
+      if (localStorage.getItem(key) !== raw) return { status: 'changed' };
     }
     localStorage.setItem(key, serialized);
     return { status: 'written', checkpoint };
   } catch {
+    // Free the new backup on a failed write if its checkpoint is still present.
+    // If storage cannot confirm that, leave the recovery copy intact.
+    if (backupKey) {
+      try {
+        if (localStorage.getItem(key) === raw) localStorage.removeItem(backupKey);
+      } catch { /* best effort */ }
+    }
     return { status: 'storage' };
   }
 }
@@ -685,15 +696,12 @@ export function restoreBackup(slot: number, backupKey: string): boolean {
   }
 }
 
-export function getSlotSummary(slot: number): { name: string; day: number; chapter: number; cats: number } | null {
-  try {
-    const raw = localStorage.getItem(`${SLOT_PREFIX}${slot}`);
-    if (!raw) return null;
-    const data = JSON.parse(raw);
-    return { name: data.playerCatName ?? 'Unknown', day: data.day ?? 1, chapter: data.chapter ?? 1, cats: data.cats?.length ?? 1 };
-  } catch {
-    return null;
-  }
+export function getSlotSummary(slot: number): { name: string; day: number; chapter: number; cats: number } | 'unavailable' | null {
+  const local = readSlot(slot);
+  if (local.status === 'unavailable') return 'unavailable';
+  if (local.status === 'empty') return null;
+  const { playerCatName, day, chapter, cats } = local.save;
+  return { name: playerCatName, day, chapter, cats: cats.length };
 }
 
 export function addJournalEntry(save: SaveData, text: string, type: JournalEntry['type']): void {
