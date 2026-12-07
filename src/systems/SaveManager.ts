@@ -490,7 +490,8 @@ export function readSlot(slot: number): SlotReadResult {
     if (raw === null) return { status: 'empty', save: null, revision };
     const data = JSON.parse(raw);
     if (!data || typeof data.playerCatName !== 'string' ||
-        !Number.isFinite(data.day) || !Number.isFinite(data.chapter)) {
+        !Number.isFinite(data.day) || !Number.isFinite(data.chapter) ||
+        !Array.isArray(data.cats) || data.cats.length === 0) {
       return { status: 'unavailable', save: null };
     }
     return { status: 'loaded', save: migrateSaveData(data), revision };
@@ -696,12 +697,15 @@ export function restoreBackup(slot: number, backupKey: string): boolean {
   }
 }
 
-export function getSlotSummary(slot: number): { name: string; day: number; chapter: number; cats: number } | 'unavailable' | null {
+type SlotSummary =
+  | { status: 'loaded'; name: string; day: number; chapter: number; cats: number }
+  | { status: 'empty' | 'unavailable' };
+
+export function getSlotSummary(slot: number): SlotSummary {
   const local = readSlot(slot);
-  if (local.status === 'unavailable') return 'unavailable';
-  if (local.status === 'empty') return null;
+  if (local.status !== 'loaded') return { status: local.status };
   const { playerCatName, day, chapter, cats } = local.save;
-  return { name: playerCatName, day, chapter, cats: cats.length };
+  return { status: 'loaded', name: playerCatName, day, chapter, cats: cats.length };
 }
 
 export function addJournalEntry(save: SaveData, text: string, type: JournalEntry['type']): void {

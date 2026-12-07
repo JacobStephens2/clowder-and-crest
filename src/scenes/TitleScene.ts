@@ -222,12 +222,12 @@ export class TitleScene extends Phaser.Scene {
     const hasLegacy = hasSave();
 
     // Migrate legacy save to slot 1 if needed
-    if (hasLegacy && getSlotSummary(1) === null) {
+    if (hasLegacy && getSlotSummary(1).status === 'empty') {
       const legacy = loadGame();
       if (legacy) saveToSlot(1, legacy);
     }
 
-    const anySlotUsed = [1, 2, 3].some((s) => getSlotSummary(s) !== null);
+    const anySlotUsed = [1, 2, 3].some((s) => getSlotSummary(s).status !== 'empty');
 
     // Day of Rest button is always shown — pre-save activity that
     // browses the full minigame catalogue without committing to a
@@ -345,21 +345,19 @@ export class TitleScene extends Phaser.Scene {
 
     for (let slot = 1; slot <= 3; slot++) {
       const summary = getSlotSummary(slot);
-      if (summary && summary !== 'unavailable') {
+      if (summary.status === 'loaded') {
         const label = `Slot ${slot}: ${esc(summary.name)} — Day ${summary.day}, Ch.${summary.chapter}, ${summary.cats} cats`;
         const action = mode === 'new' ? 'new' : 'load';
         html += `<button class="slot-btn" data-slot="${slot}" data-action="${action}" style="display:block;width:300px;padding:12px;margin:6px 0;background:#2a2520;border:1px solid #6b5b3e;border-radius:6px;color:#c4956a;font-family:Georgia,serif;font-size:13px;cursor:pointer;text-align:left">${label}</button>`;
-        // Delete button shows in BOTH modes (load + new). Previously
-        // only showed in "new" mode, so players couldn't delete saves
-        // from the Continue picker. Per user feedback (2026-04-15).
+        // Keep deletion available from Continue as well as New Game.
         html += `<button class="slot-del" data-slot="${slot}" style="display:block;width:300px;padding:4px;margin:0 0 8px 0;background:none;border:none;color:#8b4444;font-family:Georgia,serif;font-size:10px;cursor:pointer;text-align:center">Delete this save</button>`;
-      } else if (summary === 'unavailable') {
+      } else if (summary.status === 'unavailable') {
         html += `<div style="width:300px;padding:12px;margin:6px 0;color:#c8a06a;font-family:Georgia,serif;font-size:13px">Slot ${slot}: Local save unavailable</div>`;
       } else {
         if (mode !== 'load') {
-          html += `<button class="slot-btn" data-slot="${slot}" data-action="new" style="display:block;width:300px;padding:12px;margin:6px 0;background:#1a1614;border:1px dashed #3a3530;border-radius:6px;color:#6b5b3e;font-family:Georgia,serif;font-size:13px;cursor:pointer;text-align:left">Slot ${slot}: Empty</button>`;
+          html += `<button class="slot-btn" data-slot="${slot}" data-action="new" data-empty-slot="${slot}" style="display:block;width:300px;padding:12px;margin:6px 0;background:#1a1614;border:1px dashed #3a3530;border-radius:6px;color:#6b5b3e;font-family:Georgia,serif;font-size:13px;cursor:pointer;text-align:left">Slot ${slot}: Empty</button>`;
         } else {
-          html += `<div style="width:300px;padding:12px;margin:6px 0;background:#15110f;border:1px dashed #2a2520;border-radius:6px;color:#4a4034;font-family:Georgia,serif;font-size:13px;text-align:left">Slot ${slot}: Empty</div>`;
+          html += `<div data-empty-slot="${slot}" style="width:300px;padding:12px;margin:6px 0;background:#15110f;border:1px dashed #2a2520;border-radius:6px;color:#4a4034;font-family:Georgia,serif;font-size:13px;text-align:left">Slot ${slot}: Empty</div>`;
         }
 
         // If a recent backup exists for this empty slot, surface a
@@ -397,11 +395,11 @@ export class TitleScene extends Phaser.Scene {
           }
         } else {
           const existing = getSlotSummary(slot);
-          if (existing === 'unavailable') {
+          if (existing.status === 'unavailable') {
             this.showSlotPicker(mode, 'The local save could not be read.');
             return;
           }
-          if (existing) {
+          if (existing.status === 'loaded') {
             if (!confirm(`Overwrite "${existing.name}"'s save?`)) return;
             deleteSlot(slot);
           }
@@ -415,7 +413,7 @@ export class TitleScene extends Phaser.Scene {
         e.stopPropagation();
         const slot = parseInt((btn as HTMLElement).dataset.slot!, 10);
         const summary = getSlotSummary(slot);
-        if (summary && summary !== 'unavailable' && confirm(`Delete "${summary.name}"'s save?\n\nThe save will be backed up for 48 hours and can be recovered from the title screen during that window.`)) {
+        if (summary.status === 'loaded' && confirm(`Delete "${summary.name}"'s save?\n\nThe save will be backed up for 48 hours and can be recovered from the title screen during that window.`)) {
           deleteSlot(slot);
           overlay.remove();
           this.showSlotPicker(mode);
@@ -452,7 +450,28 @@ export class TitleScene extends Phaser.Scene {
     if (!Cloud.isSignedIn()) return;
     Cloud.fetchCloudSlots().then((slots) => {
       if (!slots || !document.body.contains(overlay)) return;
-      const downloadButtons: HTMLButtonElement[] = [];
+      const cloudButtons: HTMLButtonElement[] = [];
+      const addCloudButton = (line: HTMLElement): HTMLButtonElement => {
+        const button = document.createElement('button');
+        button.style.cssText = 'display:block;width:300px;padding:6px;background:#16201c;border:1px solid #4a8a6a;border-radius:4px;color:#88ddbb;font-family:Georgia,serif;font-size:11px;cursor:pointer;text-align:center';
+        cloudButtons.push(button);
+        line.appendChild(button);
+        return button;
+      };
+      const refreshPicker = (notice?: string) => {
+        if (!overlay.isConnected) return;
+        overlay.remove();
+        this.showSlotPicker(mode, notice);
+      };
+      const offerRetry = (line: HTMLElement, button: HTMLButtonElement, message: string) => {
+        const status = document.createElement('div');
+        status.role = 'status';
+        status.textContent = message;
+        line.prepend(status);
+        button.disabled = false;
+        button.textContent = 'Check again';
+        button.addEventListener('click', () => refreshPicker());
+      };
       for (let slot = 1; slot <= 3; slot++) {
         const line = overlay.querySelector<HTMLElement>(`.cloud-slot-line[data-slot="${slot}"]`);
         if (!line) continue;
@@ -466,50 +485,43 @@ export class TitleScene extends Phaser.Scene {
             line.textContent = '☁ Cloud: differs — resolve in the in-game Cloud Save menu';
             line.style.color = '#c8a06a';
             break;
+          case 'error': {
+            const emptyRow = overlay.querySelector<HTMLElement>(`[data-empty-slot="${slot}"]`);
+            if (emptyRow) {
+              emptyRow.textContent = `Slot ${slot}: Local save unavailable`;
+              emptyRow.style.color = '#c8a06a';
+              if (emptyRow instanceof HTMLButtonElement) emptyRow.disabled = true;
+            }
+            if (cloud?.exists) offerRetry(line, addCloudButton(line), 'The local save could not be checked.');
+            break;
+          }
           case 'cloud-only': {
             if (!cloud) break;
-            line.innerHTML = '';
-            const btn = document.createElement('button');
+            const btn = addCloudButton(line);
             btn.textContent = cloud.summary?.name
               ? `☁ Download cloud save: ${cloud.summary.name}`
               : '☁ Download cloud save into this slot';
-            btn.style.cssText = 'display:block;width:300px;padding:6px;background:#16201c;border:1px solid #4a8a6a;border-radius:4px;color:#88ddbb;font-family:Georgia,serif;font-size:11px;cursor:pointer;text-align:center';
-            downloadButtons.push(btn);
-            const checkAgain = (message: string) => {
-              const status = document.createElement('div');
-              status.role = 'status';
-              status.textContent = message;
-              line.prepend(status);
-              btn.disabled = false;
-              btn.textContent = 'Check again';
-              btn.addEventListener('click', () => {
-                overlay.remove();
-                this.showSlotPicker(mode);
-              });
-            };
             btn.addEventListener('click', async () => {
               if (!overlay.isConnected) return;
               const prepared = Cloud.prepareDownload(slot, cloud, 'empty-slot');
               if (prepared.status !== 'ready') {
-                checkAgain('The local slot or cloud account changed.');
+                offerRetry(line, btn, 'The local slot or cloud account changed.');
                 return;
               }
               // Completion redraws the picker, so let a single download own the result.
-              downloadButtons.forEach((button) => { button.disabled = true; });
+              cloudButtons.forEach((button) => { button.disabled = true; });
               btn.textContent = 'Downloading…';
               const r = await Cloud.applyDownload(prepared.offer);
               if (!overlay.isConnected) return;
               if (r.ok) {
-                overlay.remove();
-                this.showSlotPicker(mode, r.syncWarning ? 'Cloud save downloaded. Sync status could not be saved.' : undefined);
+                refreshPicker(r.syncWarning ? 'Cloud save downloaded. Sync status could not be saved.' : undefined);
                 return;
               }
-              downloadButtons.forEach((button) => { button.disabled = false; });
-              if (r.error === 'version-skew') checkAgain('Newer game version — update first.');
-              else if (r.error === 'stale') checkAgain('The local slot, cloud copy, or account changed.');
-              else checkAgain('Download failed. The slot was kept as it was.');
+              cloudButtons.forEach((button) => { button.disabled = false; });
+              if (r.error === 'version-skew') offerRetry(line, btn, 'Newer game version — update first.');
+              else if (r.error === 'stale') offerRetry(line, btn, 'The local slot, cloud copy, or account changed.');
+              else offerRetry(line, btn, 'Download failed. The slot was kept as it was.');
             }, { once: true });
-            line.appendChild(btn);
             break;
           }
           default: line.textContent = '';

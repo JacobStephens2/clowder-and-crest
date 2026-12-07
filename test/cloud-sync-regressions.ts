@@ -593,6 +593,35 @@ test('an acknowledged upload invalidates the old cloud response', async () => {
   assert.equal(getRecentCloudBackup(1), null);
 });
 
+test('a checkpoint without a roster is unavailable', async () => {
+  const key = 'clowder_save_slot_1';
+  const raw = JSON.stringify({ playerCatName: 'Truncated guild', day: 1, chapter: 1 });
+  storage.setItem(key, raw);
+  Cloud.markPending(1);
+  const cloud = await observeCloud();
+  assert.equal(Cloud.compareSlot(1, cloud).state, 'error');
+  assert.deepEqual(Cloud.prepareDownload(1, cloud, 'menu'), { status: 'blocked', error: 'local-unavailable' });
+  assert.equal(storage.getItem(key), raw);
+  assert.equal(Cloud.hasPending(1), true);
+});
+
+test('a local checkpoint missing the roster blocks a download', async () => {
+  const key = 'clowder_save_slot_1';
+  const raw = JSON.stringify({
+    version: SAVE_VERSION,
+    playerCatName: 'Damaged guild',
+    day: 4,
+    chapter: 1,
+  });
+  storage.setItem(key, raw);
+  const cloud = await observeCloud();
+  assert.deepEqual(Cloud.prepareDownload(1, cloud, 'menu'), {
+    status: 'blocked',
+    error: 'local-unavailable',
+  });
+  assert.equal(storage.getItem(key), raw);
+});
+
 test('signing in again invalidates an offer and any summaries from the superseded sign-in', async () => {
   const oldSummary = await observeCloud();
   const prepared = Cloud.prepareDownload(1, oldSummary, 'empty-slot');

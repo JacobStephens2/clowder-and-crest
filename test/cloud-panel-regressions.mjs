@@ -132,17 +132,21 @@ async function showPanel() {
   await page.locator('#cloud-upload').waitFor();
 }
 
-async function openTitlePicker() {
+async function openTitlePicker(title = 'Choose a Save') {
   const origin = new URL(page.url()).origin;
   await page.unroute(`${origin}/`);
   await page.route('https://analytics.stephens.page/**', (route) => route.fulfill({ status: 204 }));
   await page.reload();
-  await page.waitForFunction(() => window.__clowderGame?.scene.isActive('TitleScene'));
-  await page.locator('#bottom-bar').waitFor({ state: 'hidden' });
+  await page.locator('#bottom-bar').waitFor({ state: 'hidden', timeout: 12000 });
+  await page.waitForFunction(async () => {
+    if (!window.__clowderGame?.scene.isActive('TitleScene')) return false;
+    const Cloud = await import('/src/systems/CloudSync.ts');
+    return Cloud.isSignedIn();
+  });
   const canvas = await page.locator('#game-container canvas').boundingBox();
   assert.ok(canvas);
   await page.mouse.click(canvas.x + canvas.width / 2, canvas.y + 470 * canvas.height / 844);
-  await page.getByText('Choose a Save', { exact: true }).waitFor();
+  await page.getByText(title, { exact: true }).waitFor();
 }
 
 test('manual action checkpoints and uploads the live save through the session interface', { timeout: 20000 }, async () => {
@@ -225,19 +229,7 @@ test('a signed-in title can restore its first local checkpoint', { timeout: 2000
     localStorage.removeItem('clowder_and_crest_save');
     for (const slot of [1, 2, 3]) localStorage.removeItem(`clowder_save_slot_${slot}`);
   });
-  const origin = new URL(page.url()).origin;
-  await page.unroute(`${origin}/`);
-  await page.route('https://analytics.stephens.page/**', (route) => route.fulfill({ status: 204 }));
-  await page.reload();
-  await page.waitForFunction(async () => {
-    if (!window.__clowderGame?.scene.isActive('TitleScene')) return false;
-    const Cloud = await import('/src/systems/CloudSync.ts');
-    return Cloud.isSignedIn();
-  });
-  await page.locator('#bottom-bar').waitFor({ state: 'hidden' });
-  const canvas = await page.locator('#game-container canvas').boundingBox();
-  assert.ok(canvas);
-  await page.mouse.click(canvas.x + canvas.width / 2, canvas.y + 470 * canvas.height / 844);
+  await openTitlePicker('Choose a Slot');
   await page.getByRole('button', { name: /Download cloud save.*Cloud slot two/ }).click();
   const restored = page.getByRole('button', { name: /Slot 2: Cloud slot two/ });
   await restored.waitFor();
@@ -261,6 +253,26 @@ test('the title picker offers to check again when a slot is occupied during down
   await page.getByRole('button', { name: 'Check again' }).click();
   await page.getByRole('button', { name: /Slot 2: New local guild/ }).waitFor();
   assert.deepEqual(downloads, [2]);
+});
+
+test('a title slot that becomes unreadable before cloud decoration can be checked again', {
+  timeout: 20000,
+}, async () => {
+  releaseSlots = deferred();
+  const listing = page.waitForRequest((request) =>
+    new URL(request.url()).pathname === '/api/saves/slots');
+  await openTitlePicker();
+  await listing;
+  await page.evaluate(() => localStorage.setItem('clowder_save_slot_2', '{'));
+  releaseSlots.resolve();
+
+  const retry = page.getByRole('button', { name: 'Check again' });
+  await retry.waitFor({ timeout: 5000 });
+  await page.getByText('Slot 2: Local save unavailable', { exact: true }).waitFor();
+  assert.deepEqual(downloads, []);
+  await page.evaluate(() => localStorage.removeItem('clowder_save_slot_2'));
+  await retry.click();
+  await page.getByRole('button', { name: /Download cloud save.*Cloud slot two/ }).waitFor();
 });
 
 test('a malformed local slot leaves another title slot available for download', { timeout: 20000 }, async () => {
