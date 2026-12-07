@@ -566,6 +566,33 @@ for (const change of ['local bytes', 'cloud hash', 'account', 'slot generation']
   });
 }
 
+test('an acknowledged upload invalidates the old cloud response', async () => {
+  const local = createDefaultSave('Local guild');
+  saveToSlot(1, local);
+  const baseline = Cloud.pushSlot(1, local, { reason: 'manual-upload' });
+  requests.at(-1)!.reply.resolve(success('replacement'));
+  assert.equal((await baseline).ok, true);
+
+  local.day = 2;
+  saveToSlot(1, local);
+  const upload = Cloud.pushSlot(1, local, { reason: 'manual-upload' });
+  const writing = requests.at(-1)!;
+  assert.equal(writing.body.baseHash, 'replacement');
+  const prepared = await prepareOffer('menu');
+  assert.equal(prepared.status, 'confirmation-required');
+  const download = Cloud.applyDownload(prepared.offer);
+  const reading = requests.at(-1)!;
+  writing.reply.resolve(success('uploaded'));
+  assert.equal((await upload).ok, true);
+  reading.reply.resolve(response({
+    exists: true, hash: 'replacement', save: createDefaultSave('Old cloud copy'),
+  }));
+  assert.deepEqual(await download, { ok: false, error: 'stale' });
+  assert.equal(loadFromSlot(1)?.day, 2);
+  assert.equal(Cloud.compareSlot(1, cloudCopy('uploaded')).state, 'in-sync');
+  assert.equal(getRecentCloudBackup(1), null);
+});
+
 test('signing in again invalidates an offer and any summaries from the superseded sign-in', async () => {
   const oldSummary = await observeCloud();
   const prepared = Cloud.prepareDownload(1, oldSummary, 'empty-slot');

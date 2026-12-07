@@ -77,6 +77,7 @@ interface DownloadDetails {
   userId: string;
   identity: number;
   generation: number;
+  lastUploadObservation: CloudObservation | undefined;
   revision: SlotRevision;
   hash: string;
   reason: 'download' | 'conflict';
@@ -444,12 +445,17 @@ interface Upload {
   resolve: (result: PushResult) => void;
 }
 
+interface CloudObservation {
+  readonly hash: string;
+}
+
 interface UploadLane {
   generation: number;
   requested: number;
   running: boolean;
   queue: Upload[];
   scheduled?: { upload: Upload; timer: ReturnType<typeof setTimeout> };
+  lastUploadObservation?: CloudObservation;
 }
 
 const uploadLanes = new Map<number, UploadLane>();
@@ -564,12 +570,14 @@ async function sendUpload(upload: Upload, lane: UploadLane): Promise<PushResult>
       stopAutomaticUploads(lane);
       const d = res.data?.detail || {};
       const conflict = { slot, exists: true, hash: d.remoteHash, serverUpdatedAt: d.serverUpdatedAt, deviceId: d.deviceId, summary: d.remoteSummary };
+      if (typeof conflict.hash === 'string' && conflict.hash) lane.lastUploadObservation = { hash: conflict.hash };
       summaryIdentities.set(conflict, upload.identity);
       return { ok: false, conflict };
     }
     if (res.status !== 200 || !res.data?.ok || typeof res.data.hash !== 'string') {
       return { ok: false, error: typeof res.data?.detail === 'string' ? res.data.detail : 'Upload failed' };
     }
+    lane.lastUploadObservation = { hash: res.data.hash };
     setSyncedMeta(slot, res.data.hash, upload.fingerprint);
     const persisted = loadFromSlot(slot);
     if (lane.requested === upload.sequence && persisted && localHash(captureSave(persisted)) === upload.fingerprint) {
@@ -609,8 +617,10 @@ export function prepareDownload(
     }
   }
   const offer = Object.freeze<DownloadOffer>({ slot, [downloadOffer]: true });
+  const lane = laneFor(slot);
   offeredDownloads.set(offer, {
-    userId, identity: identityGeneration, generation: laneFor(slot).generation,
+    userId, identity: identityGeneration, generation: lane.generation,
+    lastUploadObservation: lane.lastUploadObservation,
     revision: local.revision, hash: cloud.hash, reason: confirm ? 'conflict' : 'download',
   });
   if (confirm) return { status: 'confirmation-required', offer, local: local.save };
@@ -618,8 +628,12 @@ export function prepareDownload(
 }
 
 function isCurrentDownload(slot: number, details: DownloadDetails): boolean {
+  const lane = laneFor(slot);
+  const uploadObservation = lane.lastUploadObservation;
+  // A delayed GET can still carry the offered hash after an upload has seen a newer copy.
   return isSignedIn() && authState.userId === details.userId &&
-    identityGeneration === details.identity && laneFor(slot).generation === details.generation;
+    identityGeneration === details.identity && lane.generation === details.generation &&
+    (uploadObservation === details.lastUploadObservation || uploadObservation?.hash === details.hash);
 }
 
 /** Commit the offered cloud copy, then update sync bookkeeping. The caller
