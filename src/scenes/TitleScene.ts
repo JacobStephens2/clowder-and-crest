@@ -10,6 +10,8 @@ import { enterShowcase, isShowcaseUrlRequested, showTitleScreenDayOfRest, consum
 import { showDayOfRestPanel } from '../ui/DayOfRestPanel';
 import { showToast as renderToast } from '../ui/feedback';
 
+type SlotPickerMode = 'load' | 'new' | 'choose';
+
 export class TitleScene extends Phaser.Scene {
   private rainGfx: Phaser.GameObjects.Graphics | null = null;
   private rainDrops: { x: number; y: number; speed: number; len: number }[] = [];
@@ -245,9 +247,14 @@ export class TitleScene extends Phaser.Scene {
         this.showSlotPicker('new');
       });
     } else {
-      this.createButton(cx, btnY, 'New Game', () => {
-        eventBus.emit('show-name-prompt', { slot: 1 });
+      const label = this.createButton(cx, btnY, Cloud.isSignedIn() ? 'Start or Restore' : 'New Game', () => {
+        if (Cloud.isSignedIn()) this.showSlotPicker('choose');
+        else eventBus.emit('show-name-prompt', { slot: 1 });
       });
+      const unsubscribe = Cloud.subscribeAuth((state) => {
+        label.setText(state.status === 'signed-in' ? 'Start or Restore' : 'New Game');
+      });
+      this.events.once('shutdown', unsubscribe);
 
       // Post-reinstall recovery: if no localStorage saves exist but a
       // Capacitor Filesystem auto-snapshot is sitting in Documents, offer
@@ -320,7 +327,7 @@ export class TitleScene extends Phaser.Scene {
     }
   }
 
-  private showSlotPicker(mode: 'load' | 'new', notice?: string): void {
+  private showSlotPicker(mode: SlotPickerMode, notice?: string): void {
     if (this.slotPicker?.isConnected) return;
     const overlay = document.createElement('div');
     this.slotPicker = overlay;
@@ -341,7 +348,8 @@ export class TitleScene extends Phaser.Scene {
       const summary = getSlotSummary(slot);
       if (summary && summary !== 'unavailable') {
         const label = `Slot ${slot}: ${esc(summary.name)} — Day ${summary.day}, Ch.${summary.chapter}, ${summary.cats} cats`;
-        html += `<button class="slot-btn" data-slot="${slot}" style="display:block;width:300px;padding:12px;margin:6px 0;background:#2a2520;border:1px solid #6b5b3e;border-radius:6px;color:#c4956a;font-family:Georgia,serif;font-size:13px;cursor:pointer;text-align:left">${label}</button>`;
+        const action = mode === 'new' ? 'new' : 'load';
+        html += `<button class="slot-btn" data-slot="${slot}" data-action="${action}" style="display:block;width:300px;padding:12px;margin:6px 0;background:#2a2520;border:1px solid #6b5b3e;border-radius:6px;color:#c4956a;font-family:Georgia,serif;font-size:13px;cursor:pointer;text-align:left">${label}</button>`;
         // Delete button shows in BOTH modes (load + new). Previously
         // only showed in "new" mode, so players couldn't delete saves
         // from the Continue picker. Per user feedback (2026-04-15).
@@ -349,8 +357,8 @@ export class TitleScene extends Phaser.Scene {
       } else if (summary === 'unavailable') {
         html += `<div style="width:300px;padding:12px;margin:6px 0;color:#c8a06a;font-family:Georgia,serif;font-size:13px">Slot ${slot}: Local save unavailable</div>`;
       } else {
-        if (mode === 'new') {
-          html += `<button class="slot-btn" data-slot="${slot}" style="display:block;width:300px;padding:12px;margin:6px 0;background:#1a1614;border:1px dashed #3a3530;border-radius:6px;color:#6b5b3e;font-family:Georgia,serif;font-size:13px;cursor:pointer;text-align:left">Slot ${slot}: Empty</button>`;
+        if (mode !== 'load') {
+          html += `<button class="slot-btn" data-slot="${slot}" data-action="new" style="display:block;width:300px;padding:12px;margin:6px 0;background:#1a1614;border:1px dashed #3a3530;border-radius:6px;color:#6b5b3e;font-family:Georgia,serif;font-size:13px;cursor:pointer;text-align:left">Slot ${slot}: Empty</button>`;
         } else {
           html += `<div style="width:300px;padding:12px;margin:6px 0;background:#15110f;border:1px dashed #2a2520;border-radius:6px;color:#4a4034;font-family:Georgia,serif;font-size:13px;text-align:left">Slot ${slot}: Empty</div>`;
         }
@@ -375,11 +383,11 @@ export class TitleScene extends Phaser.Scene {
     overlay.innerHTML = html;
     document.body.appendChild(overlay);
 
-    overlay.querySelectorAll('.slot-btn').forEach((btn) => {
+    overlay.querySelectorAll<HTMLButtonElement>('.slot-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const slot = parseInt((btn as HTMLElement).dataset.slot!, 10);
+        const slot = parseInt(btn.dataset.slot!, 10);
         overlay.remove();
-        if (mode === 'load') {
+        if (btn.dataset.action === 'load') {
           const save = loadFromSlot(slot);
           if (save) {
             // Also write to default slot for auto-save compatibility
@@ -441,7 +449,7 @@ export class TitleScene extends Phaser.Scene {
    *  cloud-only slot (nothing local to lose) offer a one-tap download; for a
    *  divergence, point the player at the in-game Cloud Save menu to resolve.
    *  Signed-in only; silent no-op otherwise. */
-  private decorateSlotsWithCloud(overlay: HTMLElement, mode: 'load' | 'new'): void {
+  private decorateSlotsWithCloud(overlay: HTMLElement, mode: SlotPickerMode): void {
     if (!Cloud.isSignedIn()) return;
     Cloud.fetchCloudSlots().then((slots) => {
       if (!slots || !document.body.contains(overlay)) return;
@@ -517,7 +525,7 @@ export class TitleScene extends Phaser.Scene {
     label: string,
     onClick: () => void,
     opts?: { tint?: 'purple' }
-  ): void {
+  ): Phaser.GameObjects.Text {
     const isPurple = opts?.tint === 'purple';
     const baseFill = isPurple ? 0x2a2030 : 0x2a2520;
     const hoverFill = isPurple ? 0x3a2c46 : 0x3a3530;
@@ -545,5 +553,6 @@ export class TitleScene extends Phaser.Scene {
       text.setColor(baseColor);
     });
     bg.on('pointerdown', onClick);
+    return text;
   }
 }

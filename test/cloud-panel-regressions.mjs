@@ -138,6 +138,7 @@ async function openTitlePicker() {
   await page.route('https://analytics.stephens.page/**', (route) => route.fulfill({ status: 204 }));
   await page.reload();
   await page.waitForFunction(() => window.__clowderGame?.scene.isActive('TitleScene'));
+  await page.locator('#bottom-bar').waitFor({ state: 'hidden' });
   const canvas = await page.locator('#game-container canvas').boundingBox();
   assert.ok(canvas);
   await page.mouse.click(canvas.x + canvas.width / 2, canvas.y + 470 * canvas.height / 844);
@@ -217,6 +218,33 @@ test('the title picker downloads into the chosen empty slot and keeps the picker
     const { loadFromSlot } = await import('/src/systems/SaveManager.ts');
     return loadFromSlot(1).playerCatName;
   }), 'First guild');
+});
+
+test('a signed-in title can restore its first local checkpoint', { timeout: 20000 }, async () => {
+  await page.evaluate(() => {
+    localStorage.removeItem('clowder_and_crest_save');
+    for (const slot of [1, 2, 3]) localStorage.removeItem(`clowder_save_slot_${slot}`);
+  });
+  const origin = new URL(page.url()).origin;
+  await page.unroute(`${origin}/`);
+  await page.route('https://analytics.stephens.page/**', (route) => route.fulfill({ status: 204 }));
+  await page.reload();
+  await page.waitForFunction(async () => {
+    if (!window.__clowderGame?.scene.isActive('TitleScene')) return false;
+    const Cloud = await import('/src/systems/CloudSync.ts');
+    return Cloud.isSignedIn();
+  });
+  await page.locator('#bottom-bar').waitFor({ state: 'hidden' });
+  const canvas = await page.locator('#game-container canvas').boundingBox();
+  assert.ok(canvas);
+  await page.mouse.click(canvas.x + canvas.width / 2, canvas.y + 470 * canvas.height / 844);
+  await page.getByRole('button', { name: /Download cloud save.*Cloud slot two/ }).click();
+  const restored = page.getByRole('button', { name: /Slot 2: Cloud slot two/ });
+  await restored.waitFor();
+  assert.deepEqual(downloads, [2]);
+  await restored.click();
+  await page.waitForFunction(() => window.__clowderGame?.scene.isActive('GuildhallScene'));
+  assert.equal(await page.locator('#status-day').textContent(), 'Day 7');
 });
 
 test('the title picker offers to check again when a slot is occupied during download', { timeout: 20000 }, async () => {
