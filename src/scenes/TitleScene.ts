@@ -340,9 +340,8 @@ export class TitleScene extends Phaser.Scene {
       html += `<div role="status" style="width:300px;margin-bottom:12px;color:#c8a06a;font-size:12px">${esc(notice)}</div>`;
     }
 
-    // Prune any backups older than the 48h retention window before we
-    // surface the recovery option below.
-    pruneExpiredBackups();
+    // Expired backup cleanup is best-effort. A refused removal must leave the picker usable.
+    try { pruneExpiredBackups(); } catch { /* Storage may be read-only. */ }
 
     for (let slot = 1; slot <= 3; slot++) {
       const summary = getSlotSummary(slot);

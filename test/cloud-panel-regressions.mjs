@@ -299,6 +299,24 @@ test('the title picker keeps the active download and its warning visible', { tim
   assert.deepEqual(downloads, [3, 2]);
 });
 
+test('the title picker still reports a committed download when backup cleanup is denied', { timeout: 20000 }, async () => {
+  await openTitlePicker();
+  const download = page.getByRole('button', { name: /Download cloud save.*Cloud slot two/ });
+  await download.waitFor();
+  await page.evaluate(() => {
+    const expired = Date.now() - 72 * 60 * 60 * 1000;
+    localStorage.setItem(`clowder_save_slot_1.bak.${expired}`, localStorage.getItem('clowder_save_slot_1'));
+    Storage.prototype.removeItem = function () { throw new Error('Storage removals refused'); };
+  });
+  await download.click();
+  await page.waitForFunction(() => {
+    const raw = localStorage.getItem('clowder_save_slot_2');
+    return raw && JSON.parse(raw).playerCatName === 'Cloud slot two';
+  });
+  await page.getByRole('button', { name: /Slot 2: Cloud slot two/ }).waitFor();
+  await page.getByRole('status').getByText(/Sync status could not be saved/).waitFor();
+});
+
 async function showDownloadChoice() {
   await showPanel();
   await page.getByRole('button', { name: 'Download cloud save' }).click();
