@@ -6,8 +6,7 @@
 
 import { esc } from '../utils/helpers';
 import type { SaveData } from '../systems/SaveManager';
-import { pausePlaytimeSession } from '../systems/PlaytimeTracker';
-import { eventBus } from '../utils/events';
+import type { SessionFlowApi } from '../systems/SessionFlow';
 import { isNative, exportSaveToFilesystem } from '../systems/NativeFeatures';
 import * as Cloud from '../systems/CloudSync';
 import type { CloudSlotSummary, DownloadOffer } from '../systems/CloudSync';
@@ -17,9 +16,9 @@ export interface CloudPanelDeps {
   showToast: (msg: string) => void;
   getGameState: () => SaveData | null;
   saveGame: (s: SaveData) => void;
-  setGameState: (s: SaveData | null) => void;
-  switchScene: (target: string, data?: object) => void;
-  getActiveSlot: () => number;
+  activateSaveSlot: SessionFlowApi['activateSaveSlot'];
+  getActiveSlot: SessionFlowApi['getActiveSlot'];
+  isActiveSave: SessionFlowApi['isActiveSave'];
   reopenMenu: () => void;
 }
 
@@ -37,10 +36,6 @@ const INPUT_STYLE =
 function removeCloudPanels(): void {
   panelRevision++;
   deps.overlayLayer.querySelectorAll('.cloud-overlay').forEach((el) => el.remove());
-}
-
-function isActiveSession(slot: number, save: SaveData | null): boolean {
-  return deps.getActiveSlot() === slot && deps.getGameState() === save;
 }
 
 /** Render the cloud account panel for the current auth state. Re-call to
@@ -223,7 +218,7 @@ async function renderSlotControls(): Promise<void> {
   const slots = await Cloud.fetchCloudSlots();
   // The panel may have been closed/re-rendered while we awaited.
   if (document.getElementById('cloud-slot-controls') !== container ||
-      !isActiveSession(slot, gs) || Cloud.getAuthState().userId !== userId) return;
+      !deps.isActiveSave(slot, gs) || Cloud.getAuthState().userId !== userId) return;
   if (slots === null) {
     container.innerHTML = `
       <div style="color:#c8a06a;font-size:12px;margin:6px 0">Couldn't check the cloud.</div>
@@ -249,7 +244,7 @@ async function renderSlotControls(): Promise<void> {
 
   document.getElementById('cloud-upload')?.addEventListener('click', () => { if (gs) doUpload(slot, gs); });
   document.getElementById('cloud-download')?.addEventListener('click', () => {
-    if (cloud && isActiveSession(slot, gs)) offerDownload(slot, gs, cloud, 'menu', container);
+    if (cloud && deps.isActiveSave(slot, gs)) offerDownload(slot, gs, cloud, 'menu', container);
   });
   document.getElementById('cloud-refresh')?.addEventListener('click', () => { renderSlotControls().catch(() => {}); });
 }
@@ -257,13 +252,13 @@ async function renderSlotControls(): Promise<void> {
 async function doUpload(slot: number, expectedSave: SaveData, force = false): Promise<void> {
   // Resolve at action time, then checkpoint only the still-active session.
   const gs = deps.getGameState();
-  if (!gs || gs !== expectedSave || !isActiveSession(slot, gs)) return;
+  if (!gs || gs !== expectedSave || !deps.isActiveSave(slot, gs)) return;
   const revision = panelRevision;
   const userId = Cloud.getAuthState().userId;
   deps.saveGame(gs);
-  if (!isActiveSession(slot, gs)) return;
+  if (!deps.isActiveSave(slot, gs)) return;
   const r = await Cloud.pushSlot(slot, gs, { reason: force ? 'conflict-resolution' : 'manual-upload', force });
-  if (r.cancelled || revision !== panelRevision || !isActiveSession(slot, gs) || Cloud.getAuthState().userId !== userId) return;
+  if (r.cancelled || revision !== panelRevision || !deps.isActiveSave(slot, gs) || Cloud.getAuthState().userId !== userId) return;
   if (r.ok) {
     deps.showToast(r.status === 'unchanged' ? 'Already up to date' : 'Uploaded to the cloud');
     renderSlotControls().catch(() => {});
@@ -302,19 +297,15 @@ async function applyCloudDownload(
   offer: DownloadOffer, session: SaveData | null, surface: HTMLElement, confirmed = false,
 ): Promise<void> {
   const { slot } = offer;
-  if (!isActiveSession(slot, session)) return;
+  if (!session || !deps.isActiveSave(slot, session)) return;
   const userId = Cloud.getAuthState().userId;
   const buttons = surface.querySelectorAll<HTMLButtonElement>('button');
   buttons.forEach((button) => { button.disabled = true; });
   const r = await Cloud.applyDownload(offer);
-  if (!isActiveSession(slot, session)) return;
+  if (!deps.isActiveSave(slot, session)) return;
   if (r.ok) {
-    pausePlaytimeSession();
-    deps.setGameState(r.save);
-    eventBus.emit('active-slot', slot);
-    eventBus.emit('game-loaded', r.save);
+    if (!deps.activateSaveSlot(slot, { kind: 'cloud', checkpoint: r.save, previousSave: session }).ok) return;
     removeCloudPanels();
-    deps.switchScene('GuildhallScene');
     deps.showToast(r.syncWarning ? 'Cloud save loaded. Sync status could not be saved.' : 'Cloud save loaded');
     return;
   }
@@ -327,7 +318,7 @@ async function applyCloudDownload(
   if (!surface.isConnected) return;
   if (confirmed && Cloud.getAuthState().userId === userId) {
     const slots = await Cloud.fetchCloudSlots();
-    if (!surface.isConnected || !isActiveSession(slot, session)) return;
+    if (!surface.isConnected || !deps.isActiveSave(slot, session)) return;
     const cloud = slots?.find((entry) => entry.slot === slot && entry.exists);
     if (cloud) {
       offerDownload(slot, session, cloud, 'conflict', surface);
@@ -342,7 +333,7 @@ async function applyCloudDownload(
  *  Chart35 lesson, "keep this device" is the protective default. */
 function showDivergenceChooser(offer: DownloadOffer, session: SaveData | null, localSave: SaveData | null, cloud: CloudSlotSummary): void {
   const { slot } = offer;
-  if (!isActiveSession(slot, session)) return;
+  if (!deps.isActiveSave(slot, session)) return;
   const userId = Cloud.getAuthState().userId;
   removeCloudPanels();
   const modal = document.createElement('div');
@@ -362,7 +353,7 @@ function showDivergenceChooser(offer: DownloadOffer, session: SaveData | null, l
     <button class="menu-btn" id="conflict-cancel" style="border:none;color:#8b7355;font-size:11px">Cancel — keep playing on this device</button>
   `;
   deps.overlayLayer.appendChild(modal);
-  const isCurrentChoice = () => modal.isConnected && isActiveSession(slot, session) && Cloud.getAuthState().userId === userId;
+  const isCurrentChoice = () => modal.isConnected && deps.isActiveSave(slot, session) && Cloud.getAuthState().userId === userId;
 
   document.getElementById('conflict-keep-local')!.addEventListener('click', () => {
     if (!isCurrentChoice() || !session) return;
@@ -370,7 +361,7 @@ function showDivergenceChooser(offer: DownloadOffer, session: SaveData | null, l
     doUpload(slot, session, true);
   });
   document.getElementById('conflict-use-cloud')!.addEventListener('click', () => {
-    if (!modal.isConnected || !isActiveSession(slot, session)) return;
+    if (!modal.isConnected || !deps.isActiveSave(slot, session)) return;
     void applyCloudDownload(offer, session, modal, true);
   });
   document.getElementById('conflict-export')?.addEventListener('click', () => {

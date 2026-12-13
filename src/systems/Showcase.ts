@@ -15,9 +15,7 @@
 //   - bundle-imports the demo save (`src/data/demoSave.json`),
 //   - runs it through `validateAndSanitizeSave` so any future schema
 //     additions get backfilled by the migrator,
-//   - writes it to slot 1,
-//   - emits `game-loaded` and navigates to GuildhallScene,
-//   - shows a toast nudging the player to open the menu and visit
+//   - activates it in slot 1, prompting the player to open the menu and visit
 //     "Day of Rest" — the in-universe minigame archive that the demo
 //     save unlocks completely.
 //
@@ -27,7 +25,8 @@
 // 7-chapter campaign first.
 
 import demoSaveJson from '../data/demoSave.json';
-import { validateAndSanitizeSave, saveToSlot, createDefaultSave, type SaveData } from './SaveManager';
+import { validateAndSanitizeSave, createDefaultSave, type SaveData } from './SaveManager';
+import type { SessionFlowApi } from './SessionFlow';
 import { eventBus } from '../utils/events';
 import { showDayOfRestSpoilerWarning, showDayOfRestPanel } from '../ui/DayOfRestPanel';
 
@@ -75,13 +74,13 @@ export function isShowcaseUrlRequested(): boolean {
  *  Day of Rest entry without us putting it on the title screen (which
  *  would shatter the storybook tone — see the council doc).
  *
- *  Returns true on success, false if the demo save fails sanitization
- *  (which would only happen if a schema migration broke the demo
- *  fixture and the playtests didn't catch it). */
-export function enterShowcase(showToast?: (msg: string) => void): boolean {
-  const sanitized = validateAndSanitizeSave(demoSaveJson as unknown);
-  if (!sanitized) {
-    showToast?.('Showcase save failed to load');
+ *  Returns whether the demo save was installed and opened. */
+export function enterShowcase(
+  session: Pick<SessionFlowApi, 'activateSaveSlot' | 'isActiveSave'>, showToast: (msg: string) => void,
+): boolean {
+  const checkpoint = validateAndSanitizeSave(demoSaveJson);
+  if (!checkpoint) {
+    showToast('Showcase save failed to load');
     return false;
   }
 
@@ -89,22 +88,18 @@ export function enterShowcase(showToast?: (msg: string) => void): boolean {
   // entry differently (and so the player can tell at a glance that they
   // are in the demo, not their real run). The flag survives sanitize +
   // migrate because flags is preserved through both.
-  const save: SaveData = sanitized;
-  save.flags = save.flags ?? {};
-  save.flags.demoSave = true;
-
-  saveToSlot(1, save);
-
-  eventBus.emit('active-slot', 1);
-  eventBus.emit('game-loaded', save);
-  eventBus.emit('navigate', 'GuildhallScene');
-
-  // Stagger the toast slightly so it lands after the guildhall fades in
-  // rather than competing with the day-1 startup chrome.
+  checkpoint.flags.demoSave = true;
+  const slot = 1;
+  const result = session.activateSaveSlot(slot, { kind: 'showcase', checkpoint });
+  if (!result.ok) {
+    showToast('Could not store the showcase save.');
+    return false;
+  }
   setTimeout(() => {
-    showToast?.('Showcase save loaded \u2014 open the menu and visit Day of Rest.');
+    if (session.isActiveSave(slot, result.save)) {
+      showToast('Showcase save loaded \u2014 open the menu and visit Day of Rest.');
+    }
   }, 1200);
-
   return true;
 }
 
@@ -143,9 +138,7 @@ export function showTitleScreenDayOfRest(_showToast?: (msg: string) => void): vo
       // stub is.
       const save: SaveData = createDefaultSave('Demo');
       save.flags.titleDemoState = true;
-      // Lightweight setter — sets gameState in main.ts WITHOUT firing
-      // the full game-loaded side-effect cascade (which would start
-      // the day timer, switch BGM, fire offline-earnings checks, etc.).
+      // The practice stub only needs in-memory state to open the catalogue.
       eventBus.emit('set-transient-game-state', save);
       // Open the panel directly over the title scene. The panel's
       // pauseActiveScenes() call pauses TitleScene; closing the

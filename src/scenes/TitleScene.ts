@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
-import { hasSave, loadGame, saveGame, getSlotSummary, loadFromSlot, saveToSlot, deleteSlot, pruneExpiredBackups, getRecentBackup, restoreBackup, validateAndSanitizeSave } from '../systems/SaveManager';
+import { hasSave, loadGame, getSlotSummary, loadFromSlot, saveToSlot, deleteSlot, pruneExpiredBackups, getRecentBackup, restoreBackup, validateAndSanitizeSave } from '../systems/SaveManager';
+import type { SessionFlowApi } from '../systems/SessionFlow';
 import { switchToTrackset } from '../systems/MusicManager';
 import { eventBus } from '../utils/events';
 import * as Cloud from '../systems/CloudSync';
@@ -11,13 +12,14 @@ import { showDayOfRestPanel } from '../ui/DayOfRestPanel';
 import { showToast as renderToast } from '../ui/feedback';
 
 type SlotPickerMode = 'load' | 'new' | 'choose';
+type TitleSession = Pick<SessionFlowApi, 'activateSaveSlot' | 'showNamePrompt' | 'isActiveSave'>;
 
 export class TitleScene extends Phaser.Scene {
   private rainGfx: Phaser.GameObjects.Graphics | null = null;
   private rainDrops: { x: number; y: number; speed: number; len: number }[] = [];
   private slotPicker: HTMLElement | null = null;
 
-  constructor() {
+  constructor(private readonly session: TitleSession) {
     super({ key: 'TitleScene' });
   }
 
@@ -37,18 +39,17 @@ export class TitleScene extends Phaser.Scene {
 
   create(): void {
     const cx = GAME_WIDTH / 2;
+    const showToastFn = (msg: string) => {
+      const overlayLayer = document.getElementById('overlay-layer');
+      if (overlayLayer) renderToast(overlayLayer, msg);
+    };
 
     // Showcase entry via `?showcase=1` URL parameter — used by portfolio
     // reviewers visiting the web build. Bypass the title screen entirely
     // and drop the user straight into the demo save. Native APK launches
     // can't easily pass URL params so the equivalent there is the 5-tap
     // crest gesture wired up below.
-    if (isShowcaseUrlRequested()) {
-      const overlayLayer = document.getElementById('overlay-layer');
-      const toast = (msg: string) => { if (overlayLayer) renderToast(overlayLayer, msg); };
-      enterShowcase(toast);
-      return;
-    }
+    if (isShowcaseUrlRequested() && enterShowcase(this.session, showToastFn)) return;
 
     this.cameras.main.setBackgroundColor('#1c1b19');
     this.cameras.main.setZoom(DPR);
@@ -104,9 +105,7 @@ export class TitleScene extends Phaser.Scene {
           crestTapCount = 0;
           crestTapResetTimer?.remove();
           crestTapResetTimer = null;
-          const overlayLayer = document.getElementById('overlay-layer');
-          const toast = (msg: string) => { if (overlayLayer) renderToast(overlayLayer, msg); };
-          enterShowcase(toast);
+          enterShowcase(this.session, showToastFn);
         }
       });
     }
@@ -234,10 +233,6 @@ export class TitleScene extends Phaser.Scene {
     // campaign run. Spoiler-warned. Per user feedback (2026-04-09):
     // moved here from the in-game menu.
     const dayOfRestY = anySlotUsed ? btnY + 100 : btnY + 50;
-    const showToastFn = (msg: string) => {
-      const overlayLayer = document.getElementById('overlay-layer');
-      if (overlayLayer) renderToast(overlayLayer, msg);
-    };
 
     if (anySlotUsed) {
       this.createButton(cx, btnY, 'Continue', () => {
@@ -249,7 +244,7 @@ export class TitleScene extends Phaser.Scene {
     } else {
       const label = this.createButton(cx, btnY, Cloud.isSignedIn() ? 'Start or Restore' : 'New Game', () => {
         if (Cloud.isSignedIn()) this.showSlotPicker('choose');
-        else eventBus.emit('show-name-prompt', { slot: 1 });
+        else this.session.showNamePrompt(1);
       });
       const unsubscribe = Cloud.subscribeAuth((state) => {
         label.setText(state.status === 'signed-in' ? 'Start or Restore' : 'New Game');
@@ -262,23 +257,24 @@ export class TitleScene extends Phaser.Scene {
       // the title finishes painting and a "Restore from Backup" button
       // appears above New Game when the snapshot is found.
       if (isNative()) {
+        let offeringRecovery = true;
+        this.events.once('shutdown', () => { offeringRecovery = false; });
         readAutoSnapshot().then((snapshot) => {
-          if (!snapshot) return;
+          if (!snapshot || !offeringRecovery) return;
           let parsed: ReturnType<typeof validateAndSanitizeSave>;
           try {
             parsed = validateAndSanitizeSave(JSON.parse(snapshot));
           } catch {
             return;
           }
-          if (!parsed) return;
+          const checkpoint = parsed;
+          if (!checkpoint) return;
           // Render a green "restore" button above the New Game button.
           // Phaser createButton handles the styling.
-          this.createButton(cx, btnY - 60, `\u21BA Restore Save (Day ${parsed.day}, Ch.${parsed.chapter})`, () => {
-            saveToSlot(1, parsed!);
-            saveGame(parsed!);
-            eventBus.emit('game-loaded', parsed);
-            eventBus.emit('active-slot', 1);
-            eventBus.emit('navigate', 'GuildhallScene');
+          this.createButton(cx, btnY - 60, `\u21BA Restore Save (Day ${checkpoint.day}, Ch.${checkpoint.chapter})`, () => {
+            if (!this.session.activateSaveSlot(1, { kind: 'native-recovery', checkpoint }).ok) {
+              showToastFn('Could not store the recovered save.');
+            }
           });
         });
       }
@@ -385,13 +381,11 @@ export class TitleScene extends Phaser.Scene {
         const slot = parseInt(btn.dataset.slot!, 10);
         overlay.remove();
         if (btn.dataset.action === 'load') {
-          const save = loadFromSlot(slot);
-          if (save) {
-            // Also write to default slot for auto-save compatibility
-            saveGame(save);
-            eventBus.emit('game-loaded', save);
-            eventBus.emit('active-slot', slot);
-            eventBus.emit('navigate', 'GuildhallScene');
+          const result = this.session.activateSaveSlot(slot, { kind: 'continue' });
+          if (!result.ok) {
+            this.showSlotPicker(mode, result.reason === 'storage'
+              ? 'Could not save the guild’s offline earnings.'
+              : 'The local save could not be read.');
           }
         } else {
           const existing = getSlotSummary(slot);
@@ -403,7 +397,7 @@ export class TitleScene extends Phaser.Scene {
             if (!confirm(`Overwrite "${existing.name}"'s save?`)) return;
             deleteSlot(slot);
           }
-          eventBus.emit('show-name-prompt', { slot });
+          this.session.showNamePrompt(slot);
         }
       });
     });

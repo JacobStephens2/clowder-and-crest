@@ -28,13 +28,7 @@ import { esc } from './utils/helpers';
 import {
   type SaveData,
   createDefaultSave,
-  saveGame as rawSaveGame,
-  loadGame,
-  deleteSave,
-  deleteSlot,
   addJournalEntry,
-  saveToSlot,
-  loadFromSlot,
   getPlayerPronouns,
 } from './systems/SaveManager';
 import { createCat, getBreed, addXp, hasTrait } from './systems/CatManager';
@@ -43,11 +37,11 @@ import { getJob, getStatMatchScore, generateDailyJobs, getJobFlavor, type JobDef
 import { getPuzzleByDifficulty, generatePuzzle } from './systems/PuzzleGenerator';
 import { addBondPoints, processDailyBonds, grantBondRankReward, getBondRank, getBondPairs, getAvailableConversation } from './systems/BondSystem';
 import { checkChapterAdvance, checkRatPlagueResolution, checkInquisitionResolution, checkLongWinterStart, checkLongWinterResolution, getLongWinterDay, isLongWinterForcedChoiceDay, isLongWinterRelationalDay, isRestDay, getChapterName, getNextChapterHint } from './systems/ProgressionManager';
-import { startBgm, toggleMute, isMuted, switchToPuzzleMusic, switchToFightMusic, switchToNormalMusic, switchToTrackset, pauseMusic, resumeMusic } from './systems/MusicManager';
+import { toggleMute, isMuted, switchToPuzzleMusic, switchToFightMusic, switchToNormalMusic, switchToTrackset, pauseMusic, resumeMusic } from './systems/MusicManager';
 import { playSfx } from './systems/SfxManager';
-import { startDayTimer, stopDayTimer, resetDayTimer, updateTimeDisplay, setOnDayEnd, pauseDayTimer, resumeDayTimer, isPaused } from './systems/DayTimer';
+import { stopDayTimer, resetDayTimer, updateTimeDisplay, setOnDayEnd, pauseDayTimer, resumeDayTimer, isPaused } from './systems/DayTimer';
 import { startPlaytimeSession, pausePlaytimeSession } from './systems/PlaytimeTracker';
-import { initNative, registerAppLifecycle, scheduleDailyReturnNotification, cancelReturnNotification, notifyChapterMilestone, haptic, hapticPattern, writeAutoSnapshot, readAutoSnapshot, isNative } from './systems/NativeFeatures';
+import { initNative, registerAppLifecycle, scheduleDailyReturnNotification, cancelReturnNotification, notifyChapterMilestone, haptic, hapticPattern, writeAutoSnapshot, isNative } from './systems/NativeFeatures';
 import { updateWidgetData, guildDisplayName } from './systems/WidgetBridge';
 import { applyReputationShift, getReputationLabel, getReputationRecruitModifier, getReputationBonuses } from './systems/ReputationSystem';
 import { getComboMultiplier, updateCombo, getDailyWish, getCurrentFestival, trackEvent } from './systems/GameSystems';
@@ -146,6 +140,11 @@ function triggerHiddenValueGlimpses(save: SaveData, lastJob?: { category?: strin
 // here so the existing call sites in this file keep working unchanged.
 
 // ──── Phaser Game ────
+const titleScene = new TitleScene({
+  activateSaveSlot: (slot, source) => sessionFlow.activateSaveSlot(slot, source),
+  showNamePrompt: (slot) => sessionFlow.showNamePrompt(slot),
+  isActiveSave: (slot, save) => sessionFlow.isActiveSave(slot, save),
+});
 const config: Phaser.Types.Core.GameConfig = {
   type: Phaser.AUTO,
   width: GAME_WIDTH * DPR,
@@ -164,7 +163,7 @@ const config: Phaser.Types.Core.GameConfig = {
   input: {
     activePointers: 2,
   },
-  scene: [BootScene, TitleScene, GuildhallScene, TownMapScene, PuzzleScene, SokobanScene, ChaseScene, RoomScene, FishingScene, HuntScene, NonogramScene, BrawlScene, StealthScene, PounceScene, PatrolScene, RitualScene, ScentTrailScene, HeistScene, CourierRunScene, RoofScoutScene, BuildingInteriorScene, DungeonRunScene],
+  scene: [BootScene, titleScene, GuildhallScene, TownMapScene, PuzzleScene, SokobanScene, ChaseScene, RoomScene, FishingScene, HuntScene, NonogramScene, BrawlScene, StealthScene, PounceScene, PatrolScene, RitualScene, ScentTrailScene, HeistScene, CourierRunScene, RoofScoutScene, BuildingInteriorScene, DungeonRunScene],
 };
 
 const game = new Phaser.Game(config);
@@ -582,19 +581,6 @@ function switchScene(target: string, data?: object): void {
   }
 }
 
-// Pause the day timer at session-load if the loaded save is sitting on
-// a Day of Rest. SessionFlow's game-loaded handler runs first and calls
-// startDayTimer; we then check the rest-day cadence and pause it. This
-// runs once per session (or whenever the player switches save slots).
-eventBus.on('game-loaded', (save: SaveData) => {
-  if (isRestDay(save)) {
-    pauseDayTimer();
-    setTimeout(() => {
-      showToast('A day of rest. The cats observe quiet hours \u2014 the day timer is paused.');
-    }, 1500);
-  }
-});
-
 // ──── Day Timer Callback ────
 setOnDayEnd(() => {
   if (!gameState) return;
@@ -614,16 +600,14 @@ setOnDayEnd(() => {
 // ──── Event Handlers ────
 
 // Hide/show UI
-eventBus.on('navigate', (target: string, data?: object) => {
+function navigate(target: string, data?: object): void {
   // Clean up any stale overlays before navigating
   overlayLayer.querySelectorAll('.assign-overlay, .result-overlay, .conversation-overlay').forEach((el) => el.remove());
   switchScene(target, data);
-});
+}
+eventBus.on('navigate', navigate);
 
-// Lightweight gameState setter — used by the title-screen Day of Rest
-// entry to install a minimal stub save without firing the full
-// `game-loaded` side-effect cascade (BGM swap, day timer start, offline
-// earnings, etc.). Pass null to clear. Per user feedback (2026-04-10).
+// The title-screen Day of Rest uses temporary state for its practice catalogue.
 eventBus.on('set-transient-game-state', (save: SaveData | null) => {
   gameState = save;
 });
@@ -695,19 +679,16 @@ const sessionFlow = initSessionFlow({
   overlayLayer,
   getGameState: () => gameState,
   setGameState: (save) => { gameState = save; },
-  createDefaultSave,
-  rawSaveGame,
-  saveToSlot,
-  deleteSave,
-  deleteSlot,
-  switchScene,
+  switchScene: navigate,
   playIntroStory: (catName, gender, onComplete) => showIntroStory(catName, gender, onComplete, { playSfx }),
   showTutorial,
   showGuildReport,
   showToast,
   updateStatusBar,
-  startBgm,
-  startDayTimer,
+  startBgm: () => {
+    switchToTrackset('guildhall');
+    resumeMusic();
+  },
   clearTransientState: () => {
     acceptedJob = null;
     catsWorkedToday.clear();
@@ -730,15 +711,19 @@ initPanels({
   guildEndDayBtn,
   guildWishBanner,
   clearCurrentSave: sessionFlow.clearCurrentSave,
+  getActiveSlot: sessionFlow.getActiveSlot,
+  activateSaveSlot: sessionFlow.activateSaveSlot,
+  showNamePrompt: sessionFlow.showNamePrompt,
+  isActiveSave: sessionFlow.isActiveSave,
 });
 initCloudPanel({
   overlayLayer,
   showToast,
   getGameState: () => gameState,
   saveGame,
-  setGameState: (s) => { gameState = s; },
-  switchScene,
+  activateSaveSlot: sessionFlow.activateSaveSlot,
   getActiveSlot: sessionFlow.getActiveSlot,
+  isActiveSave: sessionFlow.isActiveSave,
   reopenMenu: showMenuPanel,
 });
 // Resolve cloud auth state in the background — never blocks game startup.

@@ -415,13 +415,10 @@ let saveFailCount = 0;
 
 export function saveGame(data: SaveData): void {
   try {
-    // Roll the current playtime session's elapsed time into the running
-    // total before serializing. PlaytimeTracker is the source of truth
-    // for in-flight session time; saveGame is the chokepoint where it
-    // gets persisted. See src/systems/PlaytimeTracker.ts for the rationale.
+    // Roll the in-flight playtime into the save before writing the mirror.
     commitSessionToSave(data);
     data.lastPlayedTimestamp = Date.now();
-    localStorage.setItem(SAVE_KEY, JSON.stringify(data));
+    writeSaveMirror(data);
     saveFailCount = 0;
   } catch (e) {
     saveFailCount++;
@@ -436,6 +433,19 @@ export function saveGame(data: SaveData): void {
       setTimeout(() => warn.remove(), 5000);
     }
   }
+}
+
+/** Refresh the compatibility copy after the numbered checkpoint is available. */
+export function refreshSaveMirror(data: SaveData): void {
+  try {
+    writeSaveMirror(data);
+  } catch (e) {
+    console.warn('Could not refresh the compatibility save:', e);
+  }
+}
+
+function writeSaveMirror(data: SaveData): void {
+  localStorage.setItem(SAVE_KEY, JSON.stringify(data));
 }
 
 export function loadGame(): SaveData | null {
@@ -469,6 +479,19 @@ export function saveToSlot(slot: number, data: SaveData): void {
     localStorage.setItem(`${SLOT_PREFIX}${slot}`, JSON.stringify(data));
   } catch (e) {
     console.error(`Failed to save to slot ${slot}:`, e);
+  }
+}
+
+/** Write an incoming checkpoint without charging it for the outgoing session. */
+export function installSaveInSlot(slot: number, save: SaveData):
+  { status: 'written'; checkpoint: SaveData } | { status: 'storage' } {
+  try {
+    const checkpoint = migrateSaveData(JSON.parse(JSON.stringify(save)));
+    checkpoint.lastPlayedTimestamp = Date.now();
+    localStorage.setItem(`${SLOT_PREFIX}${slot}`, JSON.stringify(checkpoint));
+    return { status: 'written', checkpoint };
+  } catch {
+    return { status: 'storage' };
   }
 }
 
