@@ -74,40 +74,42 @@ beforeEach(async () => {
     const Panel = await import('/src/ui/CloudPanel.ts');
     const Saves = await import('/src/systems/SaveManager.ts');
     const { initSessionFlow } = await import('/src/systems/SessionFlow.ts');
-    const { eventBus } = await import('/src/utils/events.ts');
     const { showToast } = await import('/src/ui/feedback.ts');
     const { getCurrentSessionMs, startPlaytimeSession } = await import('/src/systems/PlaytimeTracker.ts');
     let save = Saves.createDefaultSave('First guild');
     const checkpoints = [];
     const activations = [];
+    let completeIntro;
     const overlayLayer = document.getElementById('overlay-layer');
     const noop = () => {};
     const session = initSessionFlow({
       overlayLayer,
       getGameState: () => save, setGameState: (s) => { save = s; },
-      createDefaultSave: Saves.createDefaultSave,
-      rawSaveGame: (s) => { checkpoints.push(s.playerCatName); Saves.saveGame(s); },
-      saveToSlot: Saves.saveToSlot, deleteSave: Saves.deleteSave, deleteSlot: Saves.deleteSlot,
-      switchScene: noop, playIntroStory: noop, showTutorial: noop, showGuildReport: noop,
-      showToast: noop, updateStatusBar: noop, startBgm: noop, startDayTimer: noop,
+      switchScene: (scene) => { if (scene === 'GuildhallScene') activations.push(save.playerCatName); },
+      playIntroStory: (_name, _gender, complete) => { completeIntro = complete; },
+      showTutorial: noop, showGuildReport: noop,
+      showToast: noop, updateStatusBar: noop, startBgm: noop,
       clearTransientState: noop, getOfflineStationedEarnings: () => ({ earnings: 0, daysAway: 0 }),
       getDailyUpkeep: () => 0,
     });
     Saves.saveToSlot(1, save);
     Panel.initCloudPanel({
       overlayLayer, showToast: (message) => showToast(overlayLayer, message),
-      getGameState: () => save, saveGame: session.saveGame, setGameState: (s) => { save = s; },
-      switchScene: noop, getActiveSlot: session.getActiveSlot, reopenMenu: noop,
+      getGameState: () => save,
+      saveGame: (s) => { checkpoints.push(s.playerCatName); session.saveGame(s); },
+      activateSaveSlot: session.activateSaveSlot,
+      getActiveSlot: session.getActiveSlot, isActiveSave: session.isActiveSave, reopenMenu: noop,
     });
-    eventBus.on('game-loaded', (loaded) => activations.push(loaded.playerCatName));
     window.fixture = { Cloud, Panel, Saves, checkpoints, activations, getCurrentSessionMs, startPlaytimeSession,
+      showNamePrompt: session.showNamePrompt,
+      finishIntro: () => completeIntro(),
       activeName: () => save.playerCatName,
       advance: () => { save.day = 4; },
       persistDay: (day) => { save.day = day; session.saveGame(save); },
       switchGuild: (slot) => {
-        save = Saves.createDefaultSave('Second guild');
-        eventBus.emit('active-slot', slot);
-        Saves.saveToSlot(slot, save);
+        Saves.installSaveInSlot(slot, Saves.createDefaultSave('Second guild'));
+        const result = session.activateSaveSlot(slot, { kind: 'continue' });
+        if (!result.ok) throw new Error(result.reason);
       },
     };
     await Cloud.refreshAuth();
@@ -132,7 +134,13 @@ async function showPanel() {
   await page.locator('#cloud-upload').waitFor();
 }
 
-async function openTitlePicker(title = 'Choose a Save') {
+async function clickTitleButton(y) {
+  const canvas = await page.locator('#game-container canvas').boundingBox();
+  assert.ok(canvas);
+  await page.mouse.click(canvas.x + canvas.width / 2, canvas.y + y * canvas.height / 844);
+}
+
+async function openTitlePicker(title = 'Choose a Save', y = 470) {
   const origin = new URL(page.url()).origin;
   await page.unroute(`${origin}/`);
   await page.route('https://analytics.stephens.page/**', (route) => route.fulfill({ status: 204 }));
@@ -143,9 +151,7 @@ async function openTitlePicker(title = 'Choose a Save') {
     const Cloud = await import('/src/systems/CloudSync.ts');
     return Cloud.isSignedIn();
   });
-  const canvas = await page.locator('#game-container canvas').boundingBox();
-  assert.ok(canvas);
-  await page.mouse.click(canvas.x + canvas.width / 2, canvas.y + 470 * canvas.height / 844);
+  await clickTitleButton(y);
   await page.getByText(title, { exact: true }).waitFor();
 }
 
@@ -217,6 +223,7 @@ test('the title picker downloads into the chosen empty slot and keeps the picker
   await page.getByRole('button', { name: /Download cloud save.*Cloud slot two/ }).click();
   await page.getByRole('button', { name: /Slot 2: Cloud slot two.*Day 7/ }).waitFor();
   await page.getByText('☁ Cloud: in sync').waitFor();
+  assert.ok(await page.evaluate(() => window.__clowderGame.scene.isActive('TitleScene')));
   assert.deepEqual(downloads, [2]);
   assert.equal(await page.evaluate(async () => {
     const { loadFromSlot } = await import('/src/systems/SaveManager.ts');
@@ -237,6 +244,110 @@ test('a signed-in title can restore its first local checkpoint', { timeout: 2000
   await restored.click();
   await page.waitForFunction(() => window.__clowderGame?.scene.isActive('GuildhallScene'));
   assert.equal(await page.locator('#status-day').textContent(), 'Day 7');
+  assert.equal(await page.locator('#status-time').textContent(), 'Dawn (paused)');
+});
+
+test('Begin and Restart checkpoint in the chosen slot and open the guild with music', { timeout: 25000 }, async () => {
+  await page.addInitScript(() => {
+    const playing = new Set();
+    HTMLMediaElement.prototype.play = function () {
+      playing.add(this);
+      return Promise.resolve();
+    };
+    HTMLMediaElement.prototype.pause = function () { playing.delete(this); };
+    window.guildMusicPlaying = () => [...playing].some((audio) => /\/guildhall_[12]\.mp3$/.test(audio.src));
+  });
+  await openTitlePicker('Choose a Slot', 520);
+  const existing = await page.evaluate(() => localStorage.getItem('clowder_save_slot_1'));
+  await page.getByRole('button', { name: 'Slot 3: Empty' }).click();
+  await page.getByRole('button', { name: /Back/ }).click();
+  assert.equal(await page.evaluate(() => localStorage.getItem('clowder_save_slot_3')), null);
+  await page.waitForFunction(() => window.__clowderGame.scene.isActive('TitleScene'));
+  await clickTitleButton(520);
+  await page.getByRole('button', { name: 'Slot 3: Empty' }).click();
+  const name = page.getByPlaceholder('Enter name...');
+  await name.fill('Fern');
+  await name.press('Enter');
+  const skip = page.getByRole('button', { name: 'Skip', exact: true });
+  await skip.waitFor();
+  assert.deepEqual(await page.evaluate(async () => {
+    const { getGameState } = await import('/src/main.ts');
+    return [
+      getGameState()?.playerCatName,
+      JSON.parse(localStorage.getItem('clowder_save_slot_3')).playerCatName,
+      localStorage.getItem('clowder_save_slot_1'),
+      window.__clowderGame.scene.isActive('GuildhallScene'),
+    ];
+  }), ['Fern', 'Fern', existing, false]);
+
+  await skip.click();
+  await page.waitForFunction(() => window.__clowderGame.scene.isActive('GuildhallScene'));
+  const tutorial = page.getByText(/Welcome to your guildhall/);
+  await tutorial.waitFor();
+  assert.equal(await tutorial.count(), 1);
+  await page.waitForFunction(() => window.guildMusicPlaying());
+
+  const tutorialStep = page.getByText(/Welcome to your guildhall|Use the Town tab|The top bar tells|Pick jobs|Day-end matters/);
+  for (let step = 0; step < 5; step++) await tutorialStep.click();
+  await page.locator('[data-scene="menu"]').click();
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.locator('#menu-restart').click();
+  await name.fill('Ash');
+  await name.press('Enter');
+  await skip.waitFor();
+  assert.equal(await page.evaluate(() => window.guildMusicPlaying()), false);
+  await skip.click();
+  await tutorial.waitFor();
+  assert.equal(await tutorial.count(), 1);
+  assert.equal(await page.evaluate(() => window.guildMusicPlaying()), true);
+  assert.deepEqual(await page.evaluate(() => [
+    JSON.parse(localStorage.getItem('clowder_save_slot_3')).playerCatName,
+    localStorage.getItem('clowder_save_slot_1'),
+  ]), ['Ash', existing]);
+});
+
+test('Back preserves the live slot and an obsolete intro cannot start a different guild', { timeout: 20000 }, async () => {
+  await page.evaluate(() => window.fixture.showNamePrompt(3));
+  await page.getByRole('button', { name: /Back/ }).click();
+  assert.deepEqual(await page.evaluate(() => {
+    window.fixture.persistDay(4);
+    return [window.fixture.Saves.loadFromSlot(1).day, window.fixture.Saves.loadFromSlot(3)];
+  }), [4, null]);
+
+  await page.evaluate(() => window.fixture.showNamePrompt(3));
+  await page.getByPlaceholder('Enter name...').fill('Fern');
+  await page.getByRole('button', { name: 'Begin', exact: true }).click();
+  assert.deepEqual(await page.evaluate(() => {
+    const { activeName, Saves, activations, switchGuild, finishIntro } = window.fixture;
+    switchGuild(2);
+    finishIntro();
+    return [activeName(), Saves.loadFromSlot(3).playerCatName, activations];
+  }), ['Second guild', 'Fern', ['Second guild']]);
+});
+
+test('title practice cannot autosave over the last active guild', { timeout: 20000 }, async () => {
+  await page.evaluate(() => {
+    const { Saves } = window.fixture;
+    Saves.saveToSlot(2, Saves.createDefaultSave('Real guild'));
+  });
+  await openTitlePicker();
+  await page.getByRole('button', { name: /Slot 2: Real guild/ }).click();
+  await page.waitForFunction(() => window.__clowderGame.scene.isActive('GuildhallScene'));
+  await page.locator('[data-scene="menu"]').click();
+  await page.locator('#menu-quit-title').click();
+  await page.waitForFunction(() => window.__clowderGame.scene.isActive('TitleScene'));
+  const previous = await page.evaluate(() => [
+    localStorage.getItem('clowder_save_slot_2'), localStorage.getItem('clowder_and_crest_save'),
+  ]);
+
+  await clickTitleButton(570);
+  await page.getByRole('button', { name: 'Show me anyway' }).click();
+  const after = await page.evaluate(() => {
+    window.dispatchEvent(new Event('beforeunload'));
+    return [localStorage.getItem('clowder_save_slot_2'), localStorage.getItem('clowder_and_crest_save')];
+  });
+  assert.equal(JSON.parse(after[0]).playerCatName, 'Real guild');
+  assert.deepEqual(after, previous);
 });
 
 test('the title picker offers to check again when a slot is occupied during download', { timeout: 20000 }, async () => {
@@ -347,17 +458,20 @@ for (const outcome of ['loaded', 'loaded with warning', 'write refused']) {
       startPlaytimeSession();
       now += 20000;
       Cloud.markPending(1);
+      const setItem = Storage.prototype.setItem;
+      window.fixture.slotWrites = [];
+      Storage.prototype.setItem = function (key, value) {
+        if (key === 'clowder_save_slot_1') {
+          if (outcome === 'write refused') throw new Error('Slot write refused');
+          window.fixture.slotWrites.push(value);
+        }
+        return setItem.call(this, key, value);
+      };
       if (outcome === 'loaded with warning') {
         const removeItem = Storage.prototype.removeItem;
         Storage.prototype.removeItem = function (key) {
           if (key === 'clowder_cloud_slot_1_pending') throw new Error('Pending cleanup refused');
           return removeItem.call(this, key);
-        };
-      } else if (outcome === 'write refused') {
-        const setItem = Storage.prototype.setItem;
-        Storage.prototype.setItem = function (key, value) {
-          if (key === 'clowder_save_slot_1') throw new Error('Slot write refused');
-          return setItem.call(this, key, value);
         };
       }
     }, outcome);
@@ -380,6 +494,10 @@ for (const outcome of ['loaded', 'loaded with warning', 'write refused']) {
           persisted.totalPlaytimeMs, getCurrentSessionMs(),
         ];
       }), ['Remote guild', 'Remote guild', 5, ['Remote guild'], 'in-sync', 0, 0]);
+      assert.ok(await page.evaluate(() => {
+        const { slotWrites } = window.fixture;
+        return slotWrites.length === 1 && slotWrites[0] === localStorage.getItem('clowder_save_slot_1');
+      }), 'activation must preserve the exact bytes committed by Cloud Sync');
     }
     assert.deepEqual(downloads, [1]);
   });
@@ -408,5 +526,5 @@ test('a persisted download cannot activate a guild after the player switches slo
   await page.evaluate(() => window.fixture.switchGuild(2));
   releaseDownload.resolve();
   await page.waitForFunction(() => window.fixture.Saves.loadFromSlot(1).playerCatName === 'Remote guild');
-  assert.deepEqual(await page.evaluate(() => [window.fixture.activeName(), window.fixture.activations]), ['Second guild', []]);
+  assert.deepEqual(await page.evaluate(() => [window.fixture.activeName(), window.fixture.activations]), ['Second guild', ['Second guild']]);
 });
