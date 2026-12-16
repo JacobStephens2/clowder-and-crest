@@ -1,17 +1,15 @@
-import type { SaveData } from './SaveManager';
-import type { JobDef } from './JobBoard';
-import { eventBus } from '../utils/events';
-import { startPlaytimeSession } from './PlaytimeTracker';
+import {
+  createDefaultSave, deleteSave, deleteSlot, installSaveInSlot, loadFromSlot,
+  refreshSaveMirror, saveGame as rawSaveGame, saveToSlot, type SaveData,
+} from './SaveManager';
+import { isRestDay } from './ProgressionManager';
+import { pauseDayTimer, startDayTimer, stopDayTimer, updateTimeDisplay } from './DayTimer';
+import { pausePlaytimeSession, startPlaytimeSession } from './PlaytimeTracker';
 
 export interface SessionFlowDeps {
   overlayLayer: HTMLElement;
   getGameState: () => SaveData | null;
   setGameState: (save: SaveData | null) => void;
-  createDefaultSave: (name: string) => SaveData;
-  rawSaveGame: (save: SaveData) => void;
-  saveToSlot: (slot: number, save: SaveData) => void;
-  deleteSave: () => void;
-  deleteSlot: (slot: number) => void;
   switchScene: (target: string, data?: object) => void;
   playIntroStory: (catName: string, gender: 'male' | 'female', onComplete: () => void) => void;
   showTutorial: () => void;
@@ -19,38 +17,111 @@ export interface SessionFlowDeps {
   showToast: (message: string) => void;
   updateStatusBar: () => void;
   startBgm: () => void;
-  startDayTimer: () => void;
   clearTransientState: () => void;
   getOfflineStationedEarnings: (save: SaveData) => { earnings: number; daysAway: number };
   getDailyUpkeep: (save: SaveData) => number;
-  onGameLoaded?: (save: SaveData) => void;
 }
 
+type SaveSlotSource =
+  | { kind: 'continue' }
+  | { kind: 'native-recovery' | 'showcase' | 'intro'; checkpoint: SaveData }
+  | { kind: 'import' | 'cloud'; checkpoint: SaveData; previousSave: SaveData };
+
+type ActivationOutcome =
+  | { ok: true; save: SaveData }
+  | { ok: false; reason: 'stale' | 'unavailable' | 'storage' };
+
 export interface SessionFlowApi {
+  activateSaveSlot: (slot: number, source: SaveSlotSource) => ActivationOutcome;
+  showNamePrompt: (slot?: number) => void;
   saveGame: (save: SaveData) => void;
   clearCurrentSave: () => void;
   getActiveSlot: () => number;
+  isActiveSave: (slot: number, save: SaveData | null) => boolean;
 }
 
 export function initSessionFlow(deps: SessionFlowDeps): SessionFlowApi {
   let activeSlot = 1;
+  let pendingIntro: SaveData | null = null;
+
+  const isActiveSave = (slot: number, save: SaveData | null): boolean =>
+    activeSlot === slot && deps.getGameState() === save;
+
+  const afterStartup = (slot: number, save: SaveData, delay: number, callback: () => void): void => {
+    setTimeout(() => {
+      if (isActiveSave(slot, save)) callback();
+    }, delay);
+  };
 
   const saveGame = (save: SaveData): void => {
-    deps.rawSaveGame(save);
-    deps.saveToSlot(activeSlot, save);
+    if (save.flags.titleDemoState === true) return;
+    rawSaveGame(save);
+    saveToSlot(activeSlot, save);
   };
 
   const clearCurrentSave = (): void => {
-    deps.deleteSave();
-    deps.deleteSlot(activeSlot);
+    deleteSave();
+    deleteSlot(activeSlot);
   };
 
-  eventBus.on('active-slot', (slot: number) => {
-    activeSlot = slot;
-  });
+  const activateSaveSlot: SessionFlowApi['activateSaveSlot'] = (slot, source) => {
+    if ((source.kind === 'import' || source.kind === 'cloud') && !isActiveSave(slot, source.previousSave)) {
+      return { ok: false, reason: 'stale' };
+    }
+    if (source.kind === 'intro' && (pendingIntro !== source.checkpoint || !isActiveSave(slot, source.checkpoint))) {
+      return { ok: false, reason: 'stale' };
+    }
 
-  eventBus.on('show-name-prompt', (data?: { slot?: number }) => {
-    if (data?.slot) activeSlot = data.slot;
+    let save = source.kind === 'continue' ? loadFromSlot(slot) : source.checkpoint;
+    if (!save) return { ok: false, reason: 'unavailable' };
+
+    let earnings = 0;
+    let daysAway = 0;
+    let hoursAway = 0;
+    if (source.kind === 'continue') {
+      ({ earnings, daysAway } = deps.getOfflineStationedEarnings(save));
+      hoursAway = save.lastPlayedTimestamp ? (Date.now() - save.lastPlayedTimestamp) / (60 * 60 * 1000) : 0;
+      if (earnings > 0) {
+        save.fish += earnings;
+        save.totalFishEarned += earnings;
+      }
+    }
+
+    if (earnings > 0 || source.kind === 'import' || source.kind === 'native-recovery' || source.kind === 'showcase') {
+      const result = installSaveInSlot(slot, save);
+      if (result.status === 'storage') return { ok: false, reason: 'storage' };
+      save = result.checkpoint;
+    }
+
+    pausePlaytimeSession();
+    pendingIntro = null;
+    activeSlot = slot;
+    deps.setGameState(save);
+    if (source.kind === 'continue' || source.kind === 'import' || source.kind === 'native-recovery') {
+      refreshSaveMirror(save);
+    }
+    deps.clearTransientState();
+    deps.updateStatusBar();
+    deps.startBgm();
+    startPlaytimeSession();
+    deps.switchScene('GuildhallScene');
+    startDayTimer();
+    if (isRestDay(save)) {
+      pauseDayTimer();
+      updateTimeDisplay();
+      afterStartup(slot, save, 1500, () => {
+        deps.showToast('A day of rest. The cats observe quiet hours \u2014 the day timer is paused.');
+      });
+    }
+
+    if (source.kind === 'intro') afterStartup(slot, save, 1500, deps.showTutorial);
+    if (source.kind === 'continue') {
+      showReturnFeedback(slot, save, hoursAway, earnings, daysAway);
+    }
+    return { ok: true, save };
+  };
+
+  const showNamePrompt = (slot = activeSlot): void => {
     document.querySelectorAll('.name-prompt-overlay').forEach((el) => el.remove());
 
     const prompt = document.createElement('div');
@@ -118,14 +189,16 @@ export function initSessionFlow(deps: SessionFlowDeps): SessionFlowApi {
       submitted = true;
       const name = input.value.trim() || 'Stray';
       prompt.remove();
-      const save = deps.createDefaultSave(name);
+      const save = createDefaultSave(name);
       save.playerCatGender = chosenGender;
+      pausePlaytimeSession();
+      stopDayTimer();
+      activeSlot = slot;
+      pendingIntro = save;
       deps.setGameState(save);
       saveGame(save);
       deps.playIntroStory(name, chosenGender, () => {
-        eventBus.emit('game-loaded', save);
-        deps.switchScene('GuildhallScene');
-        setTimeout(() => deps.showTutorial(), 1500);
+        activateSaveSlot(slot, { kind: 'intro', checkpoint: save });
       });
     };
 
@@ -133,47 +206,34 @@ export function initSessionFlow(deps: SessionFlowDeps): SessionFlowApi {
     input.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') doSubmit();
     });
-  });
+  };
 
-  eventBus.on('game-loaded', (save: SaveData) => {
-    deps.setGameState(save);
-    deps.clearTransientState();
-    deps.updateStatusBar();
-    deps.startBgm();
-    deps.startDayTimer();
-    // Start the playtime session alongside the day timer. Subsequent
-    // saves will commit elapsed time onto save.totalPlaytimeMs.
-    startPlaytimeSession();
-
-    const { earnings, daysAway } = deps.getOfflineStationedEarnings(save);
+  function showReturnFeedback(slot: number, save: SaveData, hoursAway: number, earnings: number, daysAway: number): void {
     if (earnings > 0) {
-      save.fish += earnings;
-      save.totalFishEarned += earnings;
-      saveGame(save);
-      setTimeout(() => deps.showToast(`Your stationed cats earned ${earnings} fish while you were away! (${daysAway} day${daysAway > 1 ? 's' : ''})`), 500);
+      afterStartup(slot, save, 500, () => deps.showToast(`Your stationed cats earned ${earnings} fish while you were away! (${daysAway} day${daysAway > 1 ? 's' : ''})`));
     }
 
-    const hoursAwaySinceLastPlay = save.lastPlayedTimestamp ? (Date.now() - save.lastPlayedTimestamp) / (1000 * 60 * 60) : 0;
-    if (hoursAwaySinceLastPlay >= 24 && save.totalJobsCompleted > 0) {
-      setTimeout(() => deps.showGuildReport(save), 800);
+    if (hoursAway >= 24 && save.totalJobsCompleted > 0) {
+      afterStartup(slot, save, 800, () => deps.showGuildReport(save));
     } else if (save.totalJobsCompleted > 0) {
       const catNames = save.cats.slice(0, 3).map((c) => c.name).join(', ');
-      setTimeout(() => deps.showToast(`Welcome back! ${catNames}${save.cats.length > 3 ? ` and ${save.cats.length - 3} others` : ''} await your orders.`), 500);
+      afterStartup(slot, save, 500, () => deps.showToast(`Welcome back! ${catNames}${save.cats.length > 3 ? ` and ${save.cats.length - 3} others` : ''} await your orders.`));
     }
 
     const dailyCost = deps.getDailyUpkeep(save);
-    if (save.fish < dailyCost && save.cats.length > 1 && hoursAwaySinceLastPlay < 24) {
-      setTimeout(() => {
+    if (save.fish < dailyCost && save.cats.length > 1 && hoursAway < 24) {
+      afterStartup(slot, save, 2500, () => {
         deps.showToast(`Warning: You have ${save.fish} fish but need ${dailyCost} for today's upkeep. Earn fish or a cat may leave!`);
-      }, 2500);
+      });
     }
-
-    deps.onGameLoaded?.(save);
-  });
+  }
 
   return {
+    activateSaveSlot,
+    showNamePrompt,
     saveGame,
     clearCurrentSave,
     getActiveSlot: () => activeSlot,
+    isActiveSave,
   };
 }

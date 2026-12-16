@@ -7,7 +7,8 @@ import { getChapterName, getNextChapterHint } from '../systems/ProgressionManage
 import { getReputationLabel, getReputationBonuses } from '../systems/ReputationSystem';
 import { toggleMute, isMuted, setBgmVolume, getBgmVolume } from '../systems/MusicManager';
 import { toggleSfxMute, isSfxMuted, setSfxVolume, getSfxVolume } from '../systems/SfxManager';
-import { loadGame, validateAndSanitizeSave } from '../systems/SaveManager';
+import { validateAndSanitizeSave } from '../systems/SaveManager';
+import type { SessionFlowApi } from '../systems/SessionFlow';
 import { spendFish } from '../systems/Economy';
 import { playSfx } from '../systems/SfxManager';
 import { eventBus } from '../utils/events';
@@ -43,6 +44,10 @@ export interface PanelDeps {
   guildEndDayBtn: HTMLElement;
   guildWishBanner: HTMLElement;
   clearCurrentSave: () => void;
+  getActiveSlot: SessionFlowApi['getActiveSlot'];
+  activateSaveSlot: SessionFlowApi['activateSaveSlot'];
+  showNamePrompt: SessionFlowApi['showNamePrompt'];
+  isActiveSave: SessionFlowApi['isActiveSave'];
 }
 
 let deps: PanelDeps;
@@ -627,6 +632,9 @@ export function showMenuPanel(): void {
   });
 
   document.getElementById('menu-import')!.addEventListener('click', () => {
+    const slot = deps.getActiveSlot();
+    const isCurrent = () => deps.isActiveSave(slot, gameState);
+    if (!isCurrent()) return;
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = '.json';
@@ -635,30 +643,26 @@ export function showMenuPanel(): void {
       if (!file) return;
       const reader = new FileReader();
       reader.onload = () => {
+        if (!isCurrent()) return;
+        let checkpoint: SaveData | null;
         try {
-          const raw = JSON.parse(reader.result as string);
-          // Run untrusted save data through the sanitizer — clamps string
-          // lengths, strips control characters, validates structure. The
-          // render layer escapes HTML entities; this is the belt to that
-          // suspenders so a forgotten esc() call can never produce an
-          // executable payload.
-          const sanitized = validateAndSanitizeSave(raw);
-          if (!sanitized) {
-            deps.showToast('Invalid save file');
-            return;
-          }
-          deps.setGameState(sanitized);
-          deps.saveGame(sanitized);
-          const save = loadGame()!;
-          deps.setGameState(save);
-          eventBus.emit('game-loaded', save);
-          panel.remove();
-          deps.switchScene('GuildhallScene');
-          deps.showToast('Save imported!');
+          checkpoint = validateAndSanitizeSave(JSON.parse(reader.result as string));
         } catch {
-          deps.showToast('Invalid save file');
+          checkpoint = null;
         }
+        if (!checkpoint) {
+          deps.showToast('Invalid save file');
+          return;
+        }
+        const result = deps.activateSaveSlot(slot, { kind: 'import', checkpoint, previousSave: gameState });
+        if (!result.ok) {
+          if (result.reason === 'storage') deps.showToast('Could not store the imported save.');
+          return;
+        }
+        panel.remove();
+        deps.showToast('Save imported!');
       };
+      reader.onerror = () => { if (isCurrent()) deps.showToast('Could not read the save file.'); };
       reader.readAsText(file);
     });
     input.click();
@@ -683,7 +687,7 @@ export function showMenuPanel(): void {
       deps.setGameState(null);
       deps.stopDayTimer();
       deps.overlayLayer.querySelectorAll('.menu-overlay, .town-overlay, .assign-overlay').forEach((el) => el.remove());
-      eventBus.emit('show-name-prompt');
+      deps.showNamePrompt();
     }
   });
 

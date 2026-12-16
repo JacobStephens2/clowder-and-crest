@@ -1,25 +1,14 @@
 import assert from 'node:assert/strict';
+import { mock } from 'node:test';
 import { esc } from '../src/utils/helpers.ts';
-
-class MemoryStorage {
-  store = new Map<string, string>();
-  getItem(key: string) { return this.store.has(key) ? this.store.get(key) ?? null : null; }
-  setItem(key: string, value: string) { this.store.set(key, value); }
-  removeItem(key: string) { this.store.delete(key); }
-  clear() { this.store.clear(); }
-  // Implementing the full Storage interface so iterators (length + key(i))
-  // work — some SaveManager helpers use them to walk for .bak.* keys.
-  get length() { return this.store.size; }
-  key(index: number): string | null {
-    const keys = Array.from(this.store.keys());
-    return index >= 0 && index < keys.length ? keys[index] : null;
-  }
-}
+import type { SaveData } from '../src/systems/SaveManager.ts';
+import { MemoryStorage } from './helpers/MemoryStorage';
 
 const localStorageMock = new MemoryStorage();
+const statusTime = { textContent: '' };
 Object.assign(globalThis, {
   localStorage: localStorageMock,
-  document: { getElementById: () => null },
+  document: { getElementById: (id: string) => id === 'status-time' ? statusTime : null },
   window: { devicePixelRatio: 1 },
 });
 
@@ -27,11 +16,210 @@ const saveModule = await import('../src/systems/SaveManager.ts');
 const jobBoardModule = await import('../src/systems/JobBoard.ts');
 const progressionModule = await import('../src/systems/ProgressionManager.ts');
 const playtimeModule = await import('../src/systems/PlaytimeTracker.ts');
+const timer = await import('../src/systems/DayTimer.ts');
+const { initSessionFlow } = await import('../src/systems/SessionFlow.ts');
+const { calculateOfflineStationedEarnings, calculateDailyUpkeep } = await import('../src/systems/GuildMetrics.ts');
 
 const { createDefaultSave, loadFromSlot, loadGame, validateAndSanitizeSave, deleteSlot, getRecentBackup, restoreBackup, pruneExpiredBackups, saveToSlot } = saveModule;
 const { generateDailyJobs, getAllJobs, getStatMatchScore } = jobBoardModule;
 const { checkChapterAdvance, checkLongWinterStart, checkLongWinterResolution, getLongWinterDay } = progressionModule;
 const { startPlaytimeSession, pausePlaytimeSession, getCurrentSessionMs, isPlaytimeRunning, commitSessionToSave, formatPlaytime } = playtimeModule;
+
+function withSessionFlow(run: (fixture: ReturnType<typeof sessionFixture>) => void, autosaveOnStartup = false) {
+  localStorageMock.clear();
+  pausePlaytimeSession();
+  mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: 1_000_000_000 });
+  try {
+    run(sessionFixture(autosaveOnStartup));
+  } finally {
+    timer.stopDayTimer();
+    pausePlaytimeSession();
+    mock.timers.reset();
+  }
+}
+
+function sessionFixture(autosaveOnStartup: boolean) {
+  let live: SaveData | null = null;
+  const startups: Array<{ slot: number; name: string; scene: string }> = [];
+  const reports: SaveData[] = [];
+  const toasts: string[] = [];
+  const session = initSessionFlow({
+    overlayLayer: {} as HTMLElement,
+    getGameState: () => live,
+    setGameState: (save) => { live = save; },
+    switchScene: (scene) => {
+      assert.ok(live);
+      startups.push({ slot: session.getActiveSlot(), name: live.playerCatName, scene });
+      timer.resumeDayTimer(); // Navigation can resume an outgoing practice run.
+      if (autosaveOnStartup) session.saveGame(live);
+    },
+    playIntroStory: () => {},
+    showTutorial: () => {},
+    showGuildReport: (save) => { reports.push(save); },
+    showToast: (message) => { toasts.push(message); },
+    updateStatusBar: () => {},
+    startBgm: () => {},
+    clearTransientState: () => {},
+    getOfflineStationedEarnings: calculateOfflineStationedEarnings,
+    getDailyUpkeep: calculateDailyUpkeep,
+  });
+  return { session, startups, reports, toasts, live: () => live };
+}
+
+function testContinueActivatesTheSelectedSlotBeforeStartup() {
+  withSessionFlow(({ session, startups, reports, toasts, live }) => {
+    const slot2 = createDefaultSave('Juniper');
+    slot2.day = 7;
+    slot2.totalJobsCompleted = 1;
+    slot2.cats[0].stats.hunting = 0;
+    slot2.cats[0].traits = [];
+    slot2.stationedCats = [{ catId: slot2.cats[0].id, jobId: 'mill_mousing', dayStarted: 1 }];
+    slot2.lastPlayedTimestamp = Date.now() - 26 * 60 * 60 * 1000;
+    localStorage.setItem('clowder_save_slot_2', JSON.stringify(slot2));
+    saveToSlot(1, createDefaultSave('Clover'));
+    saveToSlot(3, createDefaultSave('Fern'));
+    const untouched = [localStorage.getItem('clowder_save_slot_1'), localStorage.getItem('clowder_save_slot_3')];
+
+    startPlaytimeSession();
+    mock.timers.tick(30_000);
+    assert.equal(session.activateSaveSlot(2, { kind: 'continue' }).ok, true);
+    assert.deepEqual(startups, [{ slot: 2, name: 'Juniper', scene: 'GuildhallScene' }]);
+    assert.equal(timer.isPaused(), true);
+    assert.equal(statusTime.textContent, 'Dawn (paused)');
+    const awarded = loadFromSlot(2)!;
+    assert.equal(awarded.fish, 20);
+    assert.equal(awarded.totalFishEarned, 5);
+    assert.equal(awarded.lastPlayedTimestamp, Date.now());
+    assert.equal(awarded.totalPlaytimeMs, 0);
+
+    mock.timers.tick(800);
+    assert.equal(reports[0], live());
+    assert.match(toasts[0], /earned 5 fish.*5 days/);
+    session.saveGame(live()!);
+    assert.equal(loadFromSlot(2)?.totalPlaytimeMs, 800);
+    assert.deepEqual([localStorage.getItem('clowder_save_slot_1'), localStorage.getItem('clowder_save_slot_3')], untouched);
+    assert.equal(session.activateSaveSlot(2, { kind: 'continue' }).ok, true);
+    assert.equal(loadFromSlot(2)?.fish, 20);
+
+    assert.equal(session.activateSaveSlot(3, { kind: 'continue' }).ok, true);
+    assert.equal(timer.isPaused(), false);
+    mock.timers.tick(50_000);
+    assert.equal(statusTime.textContent, 'Morning');
+  }, true);
+}
+
+function testInstallFailureKeepsTheCurrentGuildAndPlaytime() {
+  withSessionFlow(({ session, startups, live }) => {
+    saveToSlot(2, createDefaultSave('Juniper'));
+    assert.equal(session.activateSaveSlot(2, { kind: 'continue' }).ok, true);
+    const previousSave = live()!;
+    const stored = localStorage.getItem('clowder_save_slot_2');
+    mock.timers.tick(20_000);
+    const checkpoint = createDefaultSave('Imported Fern');
+    checkpoint.totalPlaytimeMs = 5_000;
+    delete checkpoint.dungeonHistory;
+    const setItem = mock.method(localStorageMock, 'setItem', (key: string) => {
+      assert.equal(key, 'clowder_save_slot_2');
+      throw new Error('Slot write refused');
+    });
+    try {
+      assert.deepEqual(session.activateSaveSlot(2, { kind: 'import', checkpoint, previousSave }),
+        { ok: false, reason: 'storage' });
+    } finally {
+      setItem.mock.restore();
+    }
+    assert.equal(live(), previousSave);
+    assert.equal(session.getActiveSlot(), 2);
+    assert.equal(localStorage.getItem('clowder_save_slot_2'), stored);
+    assert.equal(getCurrentSessionMs(), 20_000);
+    assert.equal(startups.length, 1);
+
+    assert.equal(session.activateSaveSlot(2, { kind: 'import', checkpoint, previousSave }).ok, true);
+    assert.equal(live()?.playerCatName, 'Imported Fern');
+    assert.equal(localStorage.getItem('clowder_and_crest_save'), localStorage.getItem('clowder_save_slot_2'));
+    assert.ok(live()?.dungeonHistory, 'backfill is available to the installed guild');
+    assert.equal(loadFromSlot(2)?.totalPlaytimeMs, 5_000);
+    assert.equal(getCurrentSessionMs(), 0);
+  });
+}
+
+function testMirrorFailureDoesNotReportANumberedInstallFailure() {
+  withSessionFlow(({ session, live }) => {
+    saveToSlot(2, createDefaultSave('Current guild'));
+    assert.equal(session.activateSaveSlot(2, { kind: 'continue' }).ok, true);
+    const previousSave = live()!;
+    const legacy = localStorage.getItem('clowder_and_crest_save');
+    const setItem = localStorageMock.setItem.bind(localStorageMock);
+    const refuseMirror = mock.method(localStorageMock, 'setItem', (key: string, value: string) => {
+      if (key === 'clowder_and_crest_save') throw new Error('Compatibility copy write refused');
+      setItem(key, value);
+    });
+    const logWarning = mock.method(console, 'warn', () => {});
+    const dom = installCaptureDom();
+    try {
+      const checkpoint = createDefaultSave('Imported guild');
+      assert.equal(session.activateSaveSlot(2, { kind: 'import', checkpoint, previousSave }).ok, true);
+      assert.equal(live()?.playerCatName, 'Imported guild');
+      assert.equal(loadFromSlot(2)?.playerCatName, 'Imported guild');
+      assert.equal(localStorage.getItem('clowder_and_crest_save'), legacy);
+      assert.ok(!dom.body.children.some((element) => element.textContent.startsWith('Save failed')));
+    } finally {
+      dom.restore();
+      logWarning.mock.restore();
+      refuseMirror.mock.restore();
+    }
+  });
+}
+
+function testAsyncActivationCannotReplaceASupersedingGuild() {
+  withSessionFlow(({ session, startups, reports, toasts, live }) => {
+    const oldSave = createDefaultSave('Clover');
+    oldSave.day = 7;
+    oldSave.totalJobsCompleted = 1;
+    saveToSlot(1, oldSave);
+    saveToSlot(2, createDefaultSave('Juniper'));
+    assert.equal(session.activateSaveSlot(1, { kind: 'continue' }).ok, true);
+    const previousSave = live()!;
+    const checkpoint = createDefaultSave('Late checkpoint');
+
+    assert.equal(session.activateSaveSlot(2, { kind: 'continue' }).ok, true);
+    const originalSlot = localStorage.getItem('clowder_save_slot_1');
+    assert.deepEqual(session.activateSaveSlot(1, { kind: 'import', checkpoint, previousSave }),
+      { ok: false, reason: 'stale' });
+    assert.equal(localStorage.getItem('clowder_save_slot_1'), originalSlot);
+    assert.equal(live()?.playerCatName, 'Juniper');
+
+    assert.equal(session.activateSaveSlot(1, { kind: 'continue' }).ok, true);
+    assert.deepEqual(session.activateSaveSlot(1, { kind: 'cloud', checkpoint, previousSave }),
+      { ok: false, reason: 'stale' });
+    mock.timers.tick(2_500);
+    assert.deepEqual(reports, []);
+    assert.equal(toasts.filter((message) => message.includes('Welcome back')).length, 1);
+    assert.equal(toasts.filter((message) => message.includes('A day of rest')).length, 1);
+    assert.equal(startups.length, 3);
+    assert.equal(localStorage.getItem('clowder_save_slot_1'), originalSlot, 'Continue without earnings preserves slot bytes');
+  });
+}
+
+function testNativeRecoveryAndShowcaseInstallTheIntendedCheckpoint() {
+  withSessionFlow(({ session, live }) => {
+    const recovery = createDefaultSave('Recovered guild');
+    recovery.totalPlaytimeMs = 2_000;
+    assert.equal(session.activateSaveSlot(1, { kind: 'native-recovery', checkpoint: recovery }).ok, true);
+    assert.equal(live()?.playerCatName, 'Recovered guild');
+    const recovered = localStorage.getItem('clowder_save_slot_1');
+    assert.equal(localStorage.getItem('clowder_and_crest_save'), recovered);
+
+    mock.timers.tick(20_000);
+    const demo = createDefaultSave('Showcase guild');
+    demo.flags.demoSave = true;
+    assert.equal(session.activateSaveSlot(1, { kind: 'showcase', checkpoint: demo }).ok, true);
+    assert.equal(live()?.playerCatName, 'Showcase guild');
+    assert.equal(loadFromSlot(1)?.flags.demoSave, true);
+    assert.equal(loadFromSlot(1)?.totalPlaytimeMs, 0);
+    assert.equal(localStorage.getItem('clowder_and_crest_save'), recovered);
+  });
+}
 
 function testSaveMigrationNormalizesTraits() {
   localStorageMock.clear();
@@ -315,14 +503,12 @@ function elementsWithClass(html: string, cls: string, without?: string): FakeEl[
 function installCaptureDom() {
   const previousGet = document.getElementById;
   const body = new FakeEl('body');
-  const overlayLayer = new FakeEl('div');
   document.createElement = ((tag: string) => new FakeEl(tag)) as typeof document.createElement;
   document.body = body as unknown as HTMLElement;
-  document.getElementById = ((id: string) => (id === 'overlay-layer' ? overlayLayer : new FakeEl('div'))) as typeof document.getElementById;
+  document.getElementById = ((id: string) => id === 'overlay-layer' ? body : new FakeEl('div')) as typeof document.getElementById;
   globalThis.requestAnimationFrame = (() => 0) as typeof requestAnimationFrame;
   return {
     body,
-    overlayLayer,
     restore() {
       document.getElementById = previousGet;
     },
@@ -378,6 +564,10 @@ async function testCatCardAndPortraitEscapeCatTextIncludingApostrophes() {
       guildEndDayBtn: new FakeEl('button') as unknown as HTMLElement,
       guildWishBanner: new FakeEl('div') as unknown as HTMLElement,
       clearCurrentSave: () => {},
+      getActiveSlot: () => 1,
+      activateSaveSlot: () => ({ ok: false, reason: 'unavailable' }),
+      showNamePrompt: () => {},
+      isActiveSave: () => true,
     });
     showCatPanel();
     const panel = layer.children[0];
@@ -429,6 +619,10 @@ async function testSanitizerReplacesNonNumericCatStats() {
       guildEndDayBtn: new FakeEl('button') as unknown as HTMLElement,
       guildWishBanner: new FakeEl('div') as unknown as HTMLElement,
       clearCurrentSave: () => {},
+      getActiveSlot: () => 1,
+      activateSaveSlot: () => ({ ok: false, reason: 'unavailable' }),
+      showNamePrompt: () => {},
+      isActiveSave: () => true,
     });
     showCatPanel();
     const html = layer.children[0]?.innerHTML ?? '';
@@ -519,6 +713,10 @@ async function initPanelsWith(save: ReturnType<typeof createDefaultSave>, layer:
     guildEndDayBtn: new FakeEl('button') as unknown as HTMLElement,
     guildWishBanner: new FakeEl('div') as unknown as HTMLElement,
     clearCurrentSave: () => {},
+    getActiveSlot: () => 1,
+    activateSaveSlot: () => ({ ok: false, reason: 'unavailable' }),
+    showNamePrompt: () => {},
+    isActiveSave: () => true,
   });
   return panels;
 }
@@ -579,7 +777,7 @@ async function testMovePickerHandsThePickedRoomToTheRoomScene() {
       onMove: (roomId) => picked.push(roomId),
       onClose: () => {},
     });
-    const picker = dom.overlayLayer.children[0];
+    const picker = dom.body.children[0];
     assert.ok(picker?.innerHTML.includes('<h2>Move Straw Bed</h2>'), picker?.innerHTML);
     const buttons = picker.querySelectorAll('.move-furn-btn');
     assert.deepEqual(buttons.map((b) => b.getAttribute('data-room')), ['kitchen', 'operations']);
@@ -601,7 +799,7 @@ async function testMovePickerEscapesTheRoomId() {
       onMove: (roomId) => picked.push(roomId),
       onClose: () => {},
     });
-    const picker = dom.overlayLayer.children[0];
+    const picker = dom.body.children[0];
     assert.ok(picker?.innerHTML.includes(`data-room="${MARKUP_ROOM_ID_ESCAPED}"`), picker?.innerHTML);
     assert.equal(picker.innerHTML.includes('<img src=x'), false, picker.innerHTML);
     picker.querySelectorAll('.move-furn-btn')[0].listeners.click[0]();
@@ -621,7 +819,7 @@ async function testMovePickerEscapesTheFurnitureName() {
       onMove: () => {},
       onClose: () => {},
     });
-    const html = dom.overlayLayer.children[0]?.innerHTML ?? '';
+    const html = dom.body.children[0]?.innerHTML ?? '';
     assert.ok(html.includes('<h2>Move &lt;Img Src=X Onerror=Alert(1)&gt;</h2>'), html);
     assert.equal(/<img/i.test(html), false, html);
   } finally {
@@ -924,5 +1122,10 @@ await testCatCardRoomSelectEscapesTheRoomId();
 await testShopRoomPickerEscapesTheRoomId();
 await testMovePickerEscapesTheRoomId();
 await testMovePickerEscapesTheFurnitureName();
+testContinueActivatesTheSelectedSlotBeforeStartup();
+testInstallFailureKeepsTheCurrentGuildAndPlaytime();
+testMirrorFailureDoesNotReportANumberedInstallFailure();
+testAsyncActivationCannotReplaceASupersedingGuild();
+testNativeRecoveryAndShowcaseInstallTheIntendedCheckpoint();
 
 console.log('Logic regression tests passed.');

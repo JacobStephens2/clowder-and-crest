@@ -6,24 +6,24 @@
 
 import { esc } from '../utils/helpers';
 import type { SaveData } from '../systems/SaveManager';
-import { loadFromSlot } from '../systems/SaveManager';
-import { eventBus } from '../utils/events';
+import type { SessionFlowApi } from '../systems/SessionFlow';
 import { isNative, exportSaveToFilesystem } from '../systems/NativeFeatures';
 import * as Cloud from '../systems/CloudSync';
-import type { CloudSlotSummary } from '../systems/CloudSync';
+import type { CloudSlotSummary, DownloadOffer } from '../systems/CloudSync';
 
 export interface CloudPanelDeps {
   overlayLayer: HTMLElement;
   showToast: (msg: string) => void;
   getGameState: () => SaveData | null;
   saveGame: (s: SaveData) => void;
-  setGameState: (s: SaveData | null) => void;
-  switchScene: (target: string, data?: object) => void;
-  getActiveSlot: () => number;
+  activateSaveSlot: SessionFlowApi['activateSaveSlot'];
+  getActiveSlot: SessionFlowApi['getActiveSlot'];
+  isActiveSave: SessionFlowApi['isActiveSave'];
   reopenMenu: () => void;
 }
 
 let deps: CloudPanelDeps;
+let panelRevision = 0;
 
 export function initCloudPanel(d: CloudPanelDeps): void {
   deps = d;
@@ -34,6 +34,7 @@ const INPUT_STYLE =
   'border:1px solid #3a3530;border-radius:4px;color:#c4956a;font-family:Georgia,serif;font-size:13px';
 
 function removeCloudPanels(): void {
+  panelRevision++;
   deps.overlayLayer.querySelectorAll('.cloud-overlay').forEach((el) => el.remove());
 }
 
@@ -200,6 +201,7 @@ const STATE_LABEL: Record<string, string> = {
   'cloud-newer': 'A newer copy is in the cloud.',
   'diverged': 'This device and the cloud have both changed — choose which to keep.',
   'empty': 'Nothing here yet.',
+  'error': 'The local save could not be checked.',
 };
 
 /** Fill #cloud-slot-controls for the active slot. Reads cloud state, classifies
@@ -210,13 +212,19 @@ async function renderSlotControls(): Promise<void> {
   if (!container) return;
   const slot = deps.getActiveSlot();
   const gs = deps.getGameState();
+  const userId = Cloud.getAuthState().userId;
   container.innerHTML = `<div style="color:#8b7355;font-size:12px;margin:6px 0">Checking cloud…</div>`;
 
   const slots = await Cloud.fetchCloudSlots();
   // The panel may have been closed/re-rendered while we awaited.
-  if (!document.getElementById('cloud-slot-controls')) return;
+  if (document.getElementById('cloud-slot-controls') !== container ||
+      !deps.isActiveSave(slot, gs) || Cloud.getAuthState().userId !== userId) return;
   if (slots === null) {
-    container.innerHTML = `<div style="color:#c8a06a;font-size:12px;margin:6px 0">Couldn't reach the cloud. Try again shortly.</div>`;
+    container.innerHTML = `
+      <div style="color:#c8a06a;font-size:12px;margin:6px 0">Couldn't check the cloud.</div>
+      <button class="menu-btn" id="cloud-refresh">Check again</button>
+    `;
+    container.querySelector('button')?.addEventListener('click', () => { showCloudPanel(); });
     return;
   }
   const cloud = slots.find((s) => s.slot === slot);
@@ -235,85 +243,129 @@ async function renderSlotControls(): Promise<void> {
   `;
 
   document.getElementById('cloud-upload')?.addEventListener('click', () => { if (gs) doUpload(slot, gs); });
-  document.getElementById('cloud-download')?.addEventListener('click', () => { if (cloud) doDownload(slot, cloud); });
+  document.getElementById('cloud-download')?.addEventListener('click', () => {
+    if (cloud && deps.isActiveSave(slot, gs)) offerDownload(slot, gs, cloud, 'menu', container);
+  });
   document.getElementById('cloud-refresh')?.addEventListener('click', () => { renderSlotControls().catch(() => {}); });
 }
 
-async function doUpload(slot: number, gs: SaveData, force = false): Promise<void> {
-  deps.saveGame(gs); // persist the live state to the slot before uploading
+async function doUpload(slot: number, expectedSave: SaveData, force = false): Promise<void> {
+  // Resolve at action time, then checkpoint only the still-active session.
+  const gs = deps.getGameState();
+  if (!gs || gs !== expectedSave || !deps.isActiveSave(slot, gs)) return;
+  const revision = panelRevision;
+  const userId = Cloud.getAuthState().userId;
+  deps.saveGame(gs);
+  if (!deps.isActiveSave(slot, gs)) return;
   const r = await Cloud.pushSlot(slot, gs, { reason: force ? 'conflict-resolution' : 'manual-upload', force });
+  if (r.cancelled || revision !== panelRevision || !deps.isActiveSave(slot, gs) || Cloud.getAuthState().userId !== userId) return;
   if (r.ok) {
     deps.showToast(r.status === 'unchanged' ? 'Already up to date' : 'Uploaded to the cloud');
     renderSlotControls().catch(() => {});
   } else if (r.conflict) {
-    showDivergenceChooser(slot, gs, r.conflict);
+    offerDownload(slot, gs, r.conflict, 'conflict');
   } else {
     deps.showToast(r.error || 'Upload failed');
   }
 }
 
-async function doDownload(slot: number, cloud: CloudSlotSummary): Promise<void> {
-  const status = Cloud.compareSlot(slot, cloud);
-  // If the device has its own un-uploaded changes, never silently replace them.
-  if (status.state === 'diverged' || status.state === 'local-newer') {
-    const local = loadFromSlot(slot);
-    if (local) { showDivergenceChooser(slot, local, cloud); return; }
+const DOWNLOAD_FAILURE: Record<Extract<Cloud.DownloadResult, { ok: false }>['error'], string> = {
+  stale: 'The cloud copy, local save, or account changed. Check the latest copies.',
+  'local-unavailable': 'The local save could not be read. It was kept on this device.',
+  occupied: 'The slot already contains a local save.',
+  storage: 'Could not save the download or its backup. Your local save was kept.',
+  network: 'Could not reach the cloud. Your local save was kept.',
+  'version-skew': 'That cloud save is from a newer version of the game. Update first.',
+  invalid: 'The cloud save could not be read. Your local save was kept.',
+};
+
+function offerDownload(
+  slot: number, session: SaveData | null, cloud: CloudSlotSummary, mode: 'menu' | 'conflict', surface?: HTMLElement,
+): void {
+  const prepared = Cloud.prepareDownload(slot, cloud, mode);
+  if (prepared.status === 'blocked') {
+    deps.showToast(DOWNLOAD_FAILURE[prepared.error]);
+    if (prepared.error === 'stale' || (mode === 'conflict' && surface)) showCloudPanel();
+  } else if (prepared.status === 'confirmation-required') {
+    showDivergenceChooser(prepared.offer, session, prepared.local, cloud);
+  } else if (surface) {
+    void applyCloudDownload(prepared.offer, session, surface);
   }
-  await applyCloudDownload(slot, 'download');
 }
 
-/** Pull the cloud save (backing up local first), then load it into the running
- *  game. Surfaces the version-skew and invalid-save refusals as toasts. */
-async function applyCloudDownload(slot: number, reason: string): Promise<void> {
-  const r = await Cloud.pullSlot(slot, { reason });
-  if (r.ok && r.save) {
-    deps.setGameState(r.save);
-    eventBus.emit('active-slot', slot);
-    eventBus.emit('game-loaded', r.save);
+async function applyCloudDownload(
+  offer: DownloadOffer, session: SaveData | null, surface: HTMLElement, confirmed = false,
+): Promise<void> {
+  const { slot } = offer;
+  if (!session || !deps.isActiveSave(slot, session)) return;
+  const userId = Cloud.getAuthState().userId;
+  const buttons = surface.querySelectorAll<HTMLButtonElement>('button');
+  buttons.forEach((button) => { button.disabled = true; });
+  const r = await Cloud.applyDownload(offer);
+  if (!deps.isActiveSave(slot, session)) return;
+  if (r.ok) {
+    if (!deps.activateSaveSlot(slot, { kind: 'cloud', checkpoint: r.save, previousSave: session }).ok) return;
     removeCloudPanels();
-    deps.switchScene('GuildhallScene');
-    deps.showToast('Cloud save loaded');
+    deps.showToast(r.syncWarning ? 'Cloud save loaded. Sync status could not be saved.' : 'Cloud save loaded');
     return;
   }
-  if (r.error === 'version-skew') deps.showToast('That cloud save is from a newer version of the game. Update first.');
-  else if (r.error === 'invalid') deps.showToast('The cloud save could not be read; your local save is unchanged.');
-  else if (r.error === 'absent') deps.showToast('No cloud save in this slot.');
-  else deps.showToast('Could not download; your local save is unchanged.');
+
+  deps.showToast(DOWNLOAD_FAILURE[r.error]);
+  if (r.error !== 'stale') {
+    buttons.forEach((button) => { button.disabled = false; });
+    return;
+  }
+  if (!surface.isConnected) return;
+  if (confirmed && Cloud.getAuthState().userId === userId) {
+    const slots = await Cloud.fetchCloudSlots();
+    if (!surface.isConnected || !deps.isActiveSave(slot, session)) return;
+    const cloud = slots?.find((entry) => entry.slot === slot && entry.exists);
+    if (cloud) {
+      offerDownload(slot, session, cloud, 'conflict', surface);
+      return;
+    }
+  }
+  showCloudPanel();
 }
 
 /** The conflict resolver. Never auto-resolves: the player explicitly chooses,
  *  and a local .cloudbak backup is written before any overwrite. Per the
  *  Chart35 lesson, "keep this device" is the protective default. */
-function showDivergenceChooser(slot: number, localSave: SaveData, cloud: CloudSlotSummary): void {
+function showDivergenceChooser(offer: DownloadOffer, session: SaveData | null, localSave: SaveData | null, cloud: CloudSlotSummary): void {
+  const { slot } = offer;
+  if (!deps.isActiveSave(slot, session)) return;
+  const userId = Cloud.getAuthState().userId;
   removeCloudPanels();
   const modal = document.createElement('div');
   modal.className = 'menu-overlay cloud-overlay';
   modal.innerHTML = `
     <h2>Cloud save conflict</h2>
-    <p style="color:#8b7355;font-size:12px">Slot ${slot} changed in two places. Choose what to keep — a local backup is made before anything is replaced.</p>
+    <p style="color:#8b7355;font-size:12px">Choose which copy to keep in Slot ${slot}. The local checkpoint is backed up before replacement.</p>
     <div style="margin:8px 0;padding:8px 10px;background:rgba(42,37,32,0.6);border-left:3px solid #6b8ea6;border-radius:4px;font-size:12px;color:#c4956a">
-      <div style="color:#88bb88;margin-bottom:2px">This device</div>${localSummaryLine(localSave)}
+      <div style="color:#88bb88;margin-bottom:2px">This device</div>${localSave ? localSummaryLine(localSave) : 'No saved checkpoint'}
     </div>
     <div style="margin:8px 0;padding:8px 10px;background:rgba(42,37,32,0.6);border-left:3px solid #c8a06a;border-radius:4px;font-size:12px;color:#c4956a">
       <div style="color:#c8a06a;margin-bottom:2px">Cloud copy</div>${cloudSummaryLine(cloud)}
     </div>
     <button class="menu-btn" id="conflict-keep-local">Keep this device and upload</button>
     <button class="menu-btn" id="conflict-use-cloud">Use the cloud copy on this device</button>
-    <button class="menu-btn" id="conflict-export" style="font-size:11px">Export local backup first</button>
+    ${localSave ? '<button class="menu-btn" id="conflict-export" style="font-size:11px">Export local backup first</button>' : ''}
     <button class="menu-btn" id="conflict-cancel" style="border:none;color:#8b7355;font-size:11px">Cancel — keep playing on this device</button>
   `;
   deps.overlayLayer.appendChild(modal);
+  const isCurrentChoice = () => modal.isConnected && deps.isActiveSave(slot, session) && Cloud.getAuthState().userId === userId;
 
   document.getElementById('conflict-keep-local')!.addEventListener('click', () => {
+    if (!isCurrentChoice() || !session) return;
     modal.remove();
-    doUpload(slot, localSave, true);
+    doUpload(slot, session, true);
   });
   document.getElementById('conflict-use-cloud')!.addEventListener('click', () => {
-    modal.remove();
-    applyCloudDownload(slot, 'conflict');
+    if (!modal.isConnected || !deps.isActiveSave(slot, session)) return;
+    void applyCloudDownload(offer, session, modal, true);
   });
-  document.getElementById('conflict-export')!.addEventListener('click', () => {
-    exportLocalBackup(localSave);
+  document.getElementById('conflict-export')?.addEventListener('click', () => {
+    if (localSave && isCurrentChoice()) exportLocalBackup(localSave);
   });
   document.getElementById('conflict-cancel')!.addEventListener('click', () => {
     modal.remove();

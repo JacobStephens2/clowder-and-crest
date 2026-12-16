@@ -428,13 +428,10 @@ let saveFailCount = 0;
 
 export function saveGame(data: SaveData): void {
   try {
-    // Roll the current playtime session's elapsed time into the running
-    // total before serializing. PlaytimeTracker is the source of truth
-    // for in-flight session time; saveGame is the chokepoint where it
-    // gets persisted. See src/systems/PlaytimeTracker.ts for the rationale.
+    // Roll the in-flight playtime into the save before writing the mirror.
     commitSessionToSave(data);
     data.lastPlayedTimestamp = Date.now();
-    localStorage.setItem(SAVE_KEY, JSON.stringify(data));
+    writeSaveMirror(data);
     saveFailCount = 0;
   } catch (e) {
     saveFailCount++;
@@ -449,6 +446,19 @@ export function saveGame(data: SaveData): void {
       setTimeout(() => warn.remove(), 5000);
     }
   }
+}
+
+/** Refresh the compatibility copy after the numbered checkpoint is available. */
+export function refreshSaveMirror(data: SaveData): void {
+  try {
+    writeSaveMirror(data);
+  } catch (e) {
+    console.warn('Could not refresh the compatibility save:', e);
+  }
+}
+
+function writeSaveMirror(data: SaveData): void {
+  localStorage.setItem(SAVE_KEY, JSON.stringify(data));
 }
 
 export function loadGame(): SaveData | null {
@@ -485,14 +495,49 @@ export function saveToSlot(slot: number, data: SaveData): void {
   }
 }
 
-export function loadFromSlot(slot: number): SaveData | null {
+/** Write an incoming checkpoint without charging it for the outgoing session. */
+export function installSaveInSlot(slot: number, save: SaveData):
+  { status: 'written'; checkpoint: SaveData } | { status: 'storage' } {
+  try {
+    const checkpoint = migrateSaveData(JSON.parse(JSON.stringify(save)));
+    checkpoint.lastPlayedTimestamp = Date.now();
+    localStorage.setItem(`${SLOT_PREFIX}${slot}`, JSON.stringify(checkpoint));
+    return { status: 'written', checkpoint };
+  } catch {
+    return { status: 'storage' };
+  }
+}
+
+const slotRevision = Symbol('Save slot revision');
+export type SlotRevision = {
+  readonly [slotRevision]: { readonly slot: number; readonly raw: string | null };
+};
+
+export type SlotReadResult =
+  | { status: 'loaded'; save: SaveData; revision: SlotRevision }
+  | { status: 'empty'; save: null; revision: SlotRevision }
+  | { status: 'unavailable'; save: null };
+
+/** Read once, keeping emptiness distinct from a failed read for retry callers. */
+export function readSlot(slot: number): SlotReadResult {
   try {
     const raw = localStorage.getItem(`${SLOT_PREFIX}${slot}`);
-    if (!raw) return null;
-    return migrateSaveData(JSON.parse(raw) as SaveData);
+    const revision = { [slotRevision]: { slot, raw } };
+    if (raw === null) return { status: 'empty', save: null, revision };
+    const data = JSON.parse(raw);
+    if (!data || typeof data.playerCatName !== 'string' ||
+        !Number.isFinite(data.day) || !Number.isFinite(data.chapter) ||
+        !Array.isArray(data.cats) || data.cats.length === 0) {
+      return { status: 'unavailable', save: null };
+    }
+    return { status: 'loaded', save: migrateSaveData(data), revision };
   } catch {
-    return null;
+    return { status: 'unavailable', save: null };
   }
+}
+
+export function loadFromSlot(slot: number): SaveData | null {
+  return readSlot(slot).save;
 }
 
 export function deleteSlot(slot: number): void {
@@ -554,19 +599,41 @@ export function pruneExpiredBackups(): void {
 const CLOUD_BACKUP_RETENTION_MS = 14 * 24 * 60 * 60 * 1000; // 14 days
 const CLOUD_BACKUP_PATTERN = new RegExp(`^${SLOT_PREFIX}(\\d+)\\.cloudbak\\.([a-z-]+)\\.(\\d+)$`);
 
-/** Snapshot a slot's current save before a cloud overwrite. No-op if the slot
- *  is empty. `reason` is a short kebab tag (e.g. 'download', 'conflict') used
- *  in the backup key. Best-effort: a storage-full failure is logged, not
- *  thrown, so it never blocks the sync the user asked for. */
-export function backupSlotBeforeCloudOverwrite(slot: number, reason: string): void {
+type SlotReplacement =
+  | { status: 'written'; checkpoint: SaveData }
+  | { status: 'changed' | 'storage' };
+
+/** Install a validated cloud copy only over the exact revision that was read.
+ *  The checkpoint includes the download timestamp and omits unserialized fields. */
+export function replaceSlotFromCloud(revision: SlotRevision, save: SaveData, reason: 'download' | 'conflict'): SlotReplacement {
+  const { slot, raw } = revision[slotRevision];
   const key = `${SLOT_PREFIX}${slot}`;
-  const existing = localStorage.getItem(key);
-  if (!existing) return;
-  const safeReason = /^[a-z-]+$/.test(reason) ? reason : 'cloud';
+  let backupKey: string | undefined;
   try {
-    localStorage.setItem(`${key}.cloudbak.${safeReason}.${Date.now()}`, existing);
-  } catch (e) {
-    console.warn('Cloud-overwrite backup failed (storage full?):', e);
+    const timestamp = Date.now();
+    const serialized = JSON.stringify({ ...save, lastPlayedTimestamp: timestamp });
+    const checkpoint: SaveData = JSON.parse(serialized);
+    if (localStorage.getItem(key) !== raw) return { status: 'changed' };
+    if (raw !== null) {
+      const prefix = `${key}.cloudbak.${reason}.`;
+      let backupTime = timestamp;
+      while (localStorage.getItem(prefix + backupTime) !== null) backupTime++;
+      const candidate = prefix + backupTime;
+      localStorage.setItem(candidate, raw);
+      backupKey = candidate;
+      if (localStorage.getItem(key) !== raw) return { status: 'changed' };
+    }
+    localStorage.setItem(key, serialized);
+    return { status: 'written', checkpoint };
+  } catch {
+    // Free the new backup on a failed write if its checkpoint is still present.
+    // If storage cannot confirm that, leave the recovery copy intact.
+    if (backupKey) {
+      try {
+        if (localStorage.getItem(key) === raw) localStorage.removeItem(backupKey);
+      } catch { /* best effort */ }
+    }
+    return { status: 'storage' };
   }
 }
 
@@ -666,15 +733,15 @@ export function restoreBackup(slot: number, backupKey: string): boolean {
   }
 }
 
-export function getSlotSummary(slot: number): { name: string; day: number; chapter: number; cats: number } | null {
-  try {
-    const raw = localStorage.getItem(`${SLOT_PREFIX}${slot}`);
-    if (!raw) return null;
-    const data = JSON.parse(raw);
-    return { name: data.playerCatName ?? 'Unknown', day: data.day ?? 1, chapter: data.chapter ?? 1, cats: data.cats?.length ?? 1 };
-  } catch {
-    return null;
-  }
+type SlotSummary =
+  | { status: 'loaded'; name: string; day: number; chapter: number; cats: number }
+  | { status: 'empty' | 'unavailable' };
+
+export function getSlotSummary(slot: number): SlotSummary {
+  const local = readSlot(slot);
+  if (local.status !== 'loaded') return { status: local.status };
+  const { playerCatName, day, chapter, cats } = local.save;
+  return { status: 'loaded', name: playerCatName, day, chapter, cats: cats.length };
 }
 
 export function addJournalEntry(save: SaveData, text: string, type: JournalEntry['type']): void {
