@@ -2,6 +2,7 @@ import {
   createDefaultSave, deleteSave, deleteSlot, installSaveInSlot, loadFromSlot,
   refreshSaveMirror, saveGame as rawSaveGame, saveToSlot, type SaveData,
 } from './SaveManager';
+import { workday } from './Workday';
 import { isRestDay } from './ProgressionManager';
 import { pauseDayTimer, startDayTimer, stopDayTimer, updateTimeDisplay } from './DayTimer';
 import { pausePlaytimeSession, startPlaytimeSession } from './PlaytimeTracker';
@@ -114,7 +115,7 @@ export function initSessionFlow(deps: SessionFlowDeps): SessionFlowApi {
       });
     }
 
-    if (source.kind === 'intro') afterStartup(slot, save, 1500, deps.showTutorial);
+    if (source.kind === 'intro') deps.showTutorial();
     if (source.kind === 'continue') {
       showReturnFeedback(slot, save, hoursAway, earnings, daysAway);
     }
@@ -191,6 +192,7 @@ export function initSessionFlow(deps: SessionFlowDeps): SessionFlowApi {
       prompt.remove();
       const save = createDefaultSave(name);
       save.playerCatGender = chosenGender;
+      workday(save);
       pausePlaytimeSession();
       stopDayTimer();
       activeSlot = slot;

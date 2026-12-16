@@ -3,9 +3,11 @@ import { eventBus } from '../utils/events';
 import { DPR, GAME_WIDTH, GAME_HEIGHT, ALL_BREED_IDS, BREED_NAMES } from '../utils/constants';
 import { TouchJoystick } from '../ui/touchJoystick';
 import { getGameState, getAcceptedJob, getWorkedCatIds } from '../main';
+import { destination } from '../systems/Approaches';
 import { getCurrentPhase } from '../systems/DayTimer';
 
 import { playSfx } from '../systems/SfxManager';
+import { getReputationRecruitModifier } from '../systems/ReputationSystem';
 import { getAvailableRecruits } from '../systems/CatManager';
 import type { SaveData } from '../systems/SaveManager';
 
@@ -126,7 +128,7 @@ export class TownMapScene extends Phaser.Scene {
    *  able to click cats that have already joined the guild to have
    *  their cat interact with that cat." */
   private npcCats: { cat: SaveData['cats'][number]; sprite: Phaser.GameObjects.Sprite }[] = [];
-  private merchantTile: { col: number; row: number } | null = null;
+  private visiting = false;
 
   constructor() {
     super({ key: 'TownMapScene' });
@@ -144,9 +146,12 @@ export class TownMapScene extends Phaser.Scene {
     // that day." Pick the first unworked cat; fall back to the player
     // cat if all have worked.
     const worked = getWorkedCatIds();
-    const unworkedCat = save?.cats.find(c => !worked.has(c.id)) ?? save?.cats.find(c => c.isPlayer);
+    const unworkedCat = save?.cats.find(c => !worked.has(c.id) && !save.stationedCats.some(s => s.catId === c.id)) ?? save?.cats.find(c => c.isPlayer);
     this.catBreed = unworkedCat?.breed ?? 'wildcat';
     this.isMoving = false;
+    this.strayCats = [];
+    this.npcCats = [];
+    this.visiting = false;
     this.activeDoor = null;
     // Defensive resets per user feedback (2026-04-08): "I clicked the
     // guildhall on the town scene and my cat went to the guildhall,
@@ -183,8 +188,10 @@ export class TownMapScene extends Phaser.Scene {
     this.spawnNPCCats();
 
     // Spawn recruitable stray cats
-    this.spawnStrayCats();
-    this.spawnMerchant();
+    if (!getAcceptedJob()) {
+      this.spawnStrayCats();
+      this.spawnMerchant();
+    }
 
     // Spawn plague rats if active
     const save2 = getGameState();
@@ -202,10 +209,10 @@ export class TownMapScene extends Phaser.Scene {
     new TouchJoystick(this, {
       homeX: GAME_WIDTH / 2,
       homeY: GAME_HEIGHT - 120,
-      activationMinY: GRID_TOP + GRID_H,
+      activationMinY: 650,
       cooldownMs: 200,
       onMoveTick: (mdy, mdx) => {
-        if (this.isMoving) return;
+        if (this.isMoving || this.visiting || this.walkingToBuilding || document.body.classList.contains('desk-blocked')) return;
         this.movePlayer(mdx, mdy);
       },
     });
@@ -215,26 +222,23 @@ export class TownMapScene extends Phaser.Scene {
       fontFamily: 'Georgia, serif', fontSize: '12px', color: '#c4956a',
     }).setOrigin(0.5).setAlpha(0);
 
-    // Accepted job banner — bigger and clearer when there's a job in
-    // hand so the player has unambiguous guidance about what to do
-    // next. The previous 10px text was easy to miss; the user asked
-    // "should the player still be moving wildcat around the town if
-    // wildcat is assigned to a job?" and the right answer is YES
-    // (free movement matches the cozy aesthetic + walkToThenEnter
-    // auto-walks once a building is tapped), but the hint about
-    // WHERE to go needed to be louder.
     const accepted = getAcceptedJob();
     if (accepted) {
-      const bannerY = GRID_TOP + GRID_H + 22;
-      // Background plate so the banner reads even on top of mist/scenery
-      const bannerBg = this.add.rectangle(GAME_WIDTH / 2, bannerY, GAME_WIDTH - 30, 22, 0x2a2520, 0.85)
-        .setStrokeStyle(1, 0xdda055);
-      const jobBanner = this.add.text(GAME_WIDTH / 2, bannerY,
-        `\u{1F4CB} ${accepted.name} — tap a building to walk there`, {
-        fontFamily: 'Georgia, serif', fontSize: '12px', color: '#dda055',
+      const building = BUILDINGS.find(b => b.name === destination(accepted))!;
+      const door = toWorld(building.doorCol, building.doorRow);
+      const ring = this.add.circle(door.x, door.y, TILE / 2, 0xffc05b, 0.2).setStrokeStyle(2, 0xffd682);
+      const label = this.add.text(GAME_WIDTH / 2, GRID_TOP + GRID_H + 35, `Off to the ${building.name} · ${accepted.name}`, {
+        fontFamily: 'Georgia, serif', fontSize: '15px', color: '#ffd682',
       }).setOrigin(0.5);
-      // Pulse the bg + banner together to draw attention
-      this.tweens.add({ targets: [jobBanner, bannerBg], alpha: 0.6, duration: 900, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+      this.input.enabled = false;
+      this.time.delayedCall(100, () => this.walkToThenEnter(building));
+      this.events.once('arrival', () => {
+        ring.destroy();
+        label.destroy();
+        this.input.enabled = true;
+      });
+    } else {
+      this.input.enabled = true;
     }
 
     // Ambient mist
@@ -257,6 +261,7 @@ export class TownMapScene extends Phaser.Scene {
 
     // Clean up timers and tweens when scene stops (prevents memory leaks)
     this.events.once('shutdown', () => {
+      this.input.enabled = true;
       this.time.removeAllEvents();
       this.tweens.killAll();
       this.input.keyboard?.removeAllListeners();
@@ -273,6 +278,11 @@ export class TownMapScene extends Phaser.Scene {
     const phase = getCurrentPhase();
     const isDusk = phase === 'Afternoon' || phase === 'Dusk';
     const isNight = phase === 'Night' || phase === 'Late Night';
+    const sky = this.add.image(GAME_WIDTH / 2, GAME_HEIGHT, isDusk ? 'scene_town_dusk' : 'scene_town')
+      .setOrigin(0.5, 1).setAlpha(0.46).setDepth(-1);
+    sky.setScale(Math.max(GAME_WIDTH / sky.width, GAME_HEIGHT / sky.height));
+    gfx.lineStyle(2, 0x997048);
+    gfx.strokeRect(GRID_LEFT - 2, GRID_TOP - 2, GRID_W + 4, GRID_H + 4);
 
     for (let r = 0; r < ROWS; r++) {
       for (let c = 0; c < COLS; c++) {
@@ -313,6 +323,11 @@ export class TownMapScene extends Phaser.Scene {
   }
 
   private drawBuildings(): void {
+    const art: Record<string, string> = {
+      cathedral: 'furniture_saints_icon', guildhall: 'crest', castle: 'furniture_candle_stand',
+      market: 'furniture_fish_barrel', tavern: 'furniture_stone_hearth',
+      docks: 'fish_sprite', mill: 'block_flour_sack',
+    };
     for (const b of BUILDINGS) {
       const x = GRID_LEFT + b.col * TILE;
       const y = GRID_TOP + b.row * TILE;
@@ -348,11 +363,15 @@ export class TownMapScene extends Phaser.Scene {
       });
 
       // Building name
-      const labelY = y + h / 2 + 4;
+      if (art[b.id]) {
+        const icon = this.add.image(x + w / 2, y + 34, art[b.id]);
+        icon.setScale(40 / Math.max(icon.width, icon.height));
+      }
+      const labelY = y + (b.h === 1 ? 24 : 64);
       const label = this.add.text(x + w / 2, labelY, b.name, {
         fontFamily: 'Georgia, serif',
-        fontSize: b.id === 'jobs' ? '9px' : '10px',
-        color: '#8b7355',
+        fontSize: '13px', resolution: Math.max(2, DPR),
+        color: '#f4d39d', stroke: '#1a120f', strokeThickness: 3,
         align: 'center',
         wordWrap: { width: w - 8 },
       }).setOrigin(0.5);
@@ -517,7 +536,8 @@ export class TownMapScene extends Phaser.Scene {
     const pathTiles: { col: number; row: number }[] = [];
     for (let r = 0; r < ROWS; r++) {
       for (let c = 0; c < COLS; c++) {
-        if (this.grid[r][c] === PATH && !(r === this.playerPos.row && c === this.playerPos.col)) {
+        if (this.grid[r][c] === PATH && r >= 4 && !(r === 5 && c === 5) &&
+            !BUILDINGS.some(b => b.doorRow === r && b.doorCol === c)) {
           pathTiles.push({ col: c, row: r });
         }
       }
@@ -547,7 +567,7 @@ export class TownMapScene extends Phaser.Scene {
         npc.on('pointerdown', (_p: Phaser.Input.Pointer, _lx: number, _ly: number, event: Phaser.Types.Input.EventData) => {
           event.stopPropagation();
           // Walk to the NPC's tile, then show the interaction
-          const npcTile = { col: Math.round(npc.x / TILE), row: Math.round(npc.y / TILE) };
+          const npcTile = { col: Math.floor((npc.x - GRID_LEFT) / TILE), row: Math.floor((npc.y - GRID_TOP) / TILE) };
           if (this.playerPos.col !== npcTile.col || this.playerPos.row !== npcTile.row) {
             this.walkToTile(npcTile.col, npcTile.row, () => this.showCatInteraction(cat));
           } else {
@@ -602,13 +622,23 @@ export class TownMapScene extends Phaser.Scene {
     this.strayCats = [];
 
     const recruits = getAvailableRecruits(save);
+    const text = (x: number, y: number, label: string, size: number, color = '#ffe1ac') =>
+      this.add.text(x, y, label, {
+        fontFamily: 'Georgia, serif', fontSize: size + 'px', resolution: Math.max(2, DPR),
+        color, stroke: '#1e1212', strokeThickness: 3,
+      }).setOrigin(0.5);
+    text(195, 641, this.sys.game.device.input.touch
+      ? 'Tap to visit a building or drag below to walk'
+      : 'Click to visit  ·  Arrow keys to walk  ·  Enter to visit', 13);
     if (recruits.length === 0) return;
+    text(195, 528, 'Meet the strays', 19);
 
     // Find walkable tiles away from player and buildings
     const pathTiles: { col: number; row: number }[] = [];
     for (let r = 2; r < ROWS - 2; r++) {
       for (let c = 1; c < COLS - 1; c++) {
-        if (this.grid[r][c] === PATH && !(r === this.playerPos.row && c === this.playerPos.col)) {
+        if (this.grid[r][c] === PATH && r >= 4 && !(r === 5 && c === 5) &&
+            !BUILDINGS.some(b => b.doorRow === r && b.doorCol === c)) {
           pathTiles.push({ col: c, row: r });
         }
       }
@@ -635,34 +665,27 @@ export class TownMapScene extends Phaser.Scene {
         sprite = this.add.sprite(x, y, 'pixel');
       }
 
-      // Breed name label above the stray
-      const nameLabel = this.add.text(x, y - 22, `Stray ${breed.name}`, {
-        fontFamily: 'Georgia, serif', fontSize: '8px', color: '#dda055',
-      }).setOrigin(0.5);
+      const nameLabel = text(x, y - 19, '?', 16, '#ffca6b');
+      this.tweens.add({ targets: nameLabel, y: y - 23, duration: 800, yoyo: true, repeat: -1 });
 
-      // Question mark indicator
-      const qMark = this.add.text(x, y - 32, '?', {
-        fontFamily: 'Georgia, serif', fontSize: '14px', color: '#dda055',
-      }).setOrigin(0.5);
-
-      // Click to recruit (only when player is adjacent)
-      sprite.setInteractive({ useHandCursor: true });
-      sprite.on('pointerdown', () => {
-        const dist = Math.abs(this.playerPos.col - tile.col) + Math.abs(this.playerPos.row - tile.row);
-        if (dist <= 1) {
-          eventBus.emit('recruit-cat', breed.id);
-          sprite.destroy();
-          nameLabel.destroy();
-          qMark.destroy();
-          this.strayCats = this.strayCats.filter((s) => s.breed !== breed.id);
-        } else {
-          // Too far — walk toward the stray
-          this.walkToThenInteractStray(tile.col, tile.row, breed.id);
-        }
-      });
-      this.tweens.add({
-        targets: qMark, y: y - 36, duration: 800, yoyo: true, repeat: -1, ease: 'Sine.easeInOut',
-      });
+      // Both the street and the invitation use the same route. A declined
+      // invitation stays available until the cat joins or the day changes.
+      const visit = (_p: Phaser.Input.Pointer, _x: number, _y: number, event: Phaser.Types.Input.EventData) => {
+        event.stopPropagation();
+        this.walkToTile(tile.col, tile.row, () => eventBus.emit('recruit-cat', breed.id));
+      };
+      sprite.setInteractive({ useHandCursor: true }).on('pointerdown', visit);
+      const cx = count === 1 ? 195 : 105 + i * 180;
+      const card = this.add.rectangle(cx, 584, 171, 72, 0x2d211e, 0.96).setStrokeStyle(1, 0xaa7847);
+      const cost = Math.floor(breed.recruitCost * getReputationRecruitModifier(save.reputationScore));
+      const [stat, value] = Object.entries(breed.baseStats).sort((a, b) => b[1] - a[1])[0];
+      this.add.image(cx - 56, 584, breed.id + '_idle_east').setDisplaySize(54, 54);
+      text(cx + 22, 565, breed.name, 15);
+      text(cx + 22, 585, stat + ' ' + value, 13, '#dfc3a3');
+      text(cx + 22, 604, cost + ' fish', 14, save.fish >= cost ? '#a6e7b4' : '#ffaf87');
+      card.setInteractive({ useHandCursor: true }).on('pointerdown', visit)
+        .on('pointerover', () => card.setFillStyle(0x49312a))
+        .on('pointerout', () => card.setFillStyle(0x2d211e));
 
       this.strayCats.push({ breed: breed.id, col: tile.col, row: tile.row, sprite, nameLabel });
 
@@ -702,7 +725,6 @@ export class TownMapScene extends Phaser.Scene {
     const merchantCol = 5;
     const merchantRow = 5;
     if (this.grid[merchantRow][merchantCol] !== PATH) return;
-    this.merchantTile = { col: merchantCol, row: merchantRow };
 
     const { x, y } = toWorld(merchantCol, merchantRow);
 
@@ -733,33 +755,22 @@ export class TownMapScene extends Phaser.Scene {
     // (which contains the merchant section). The town overlay handles
     // the actual purchase UI; this is just the discoverable entry point.
     sprite.setInteractive({ useHandCursor: true });
-    sprite.on('pointerdown', () => {
-      const dist = Math.abs(this.playerPos.col - merchantCol) + Math.abs(this.playerPos.row - merchantRow);
-      if (dist <= 1) {
-        eventBus.emit('show-merchant-overlay');
-      } else {
-        // Walk-then-open mirrors the building tap pattern
-        const path = this.findPath(merchantCol, merchantRow);
-        if (path && path.length > 0) {
-          this.walkPathThenMerchant(path, sprite, label, coin);
-        }
-      }
+    sprite.on('pointerdown', (_p: Phaser.Input.Pointer, _x: number, _y: number, event: Phaser.Types.Input.EventData) => {
+      event.stopPropagation();
+      this.walkToTile(merchantCol, merchantRow, () => eventBus.emit('show-merchant-overlay'));
     });
   }
 
-  /** Walk the cat to the merchant, then open the town overlay. Mirrors
-   *  walkPathThenEnter for buildings. */
-
-  /** Walk the player to a target tile, then call the callback. Uses
-   *  BFS pathfinding. Per playtest (2026-04-18): "when i click a cat,
-   *  make the cat i am controlling move to that cat." */
+  /** Follow a route to a visitor without opening unrelated doors on the way. */
   private walkToTile(col: number, row: number, onArrival: () => void): void {
+    if (this.visiting || this.walkingToBuilding || this.isMoving) return;
     const path = this.findPath(col, row);
-    if (!path || path.length === 0) {
-      onArrival();
-      return;
-    }
-    this.walkPathAndCallback(path, onArrival);
+    if (!path) return;
+    this.visiting = true;
+    this.walkPathAndCallback(path, () => {
+      this.visiting = false;
+      if (!document.body.classList.contains('desk-blocked')) onArrival();
+    });
   }
 
   private walkPathAndCallback(path: Array<{ col: number; row: number }>, onArrival: () => void): void {
@@ -773,30 +784,6 @@ export class TownMapScene extends Phaser.Scene {
         this.walkPathAndCallback(path.slice(1), onArrival);
       } else {
         onArrival(); // path blocked, just trigger immediately
-      }
-    });
-  }
-
-  private walkPathThenMerchant(
-    path: Array<{ col: number; row: number }>,
-    _sprite: Phaser.GameObjects.Sprite,
-    _label: Phaser.GameObjects.Text,
-    _coin: Phaser.GameObjects.Text,
-  ): void {
-    if (path.length === 0) {
-      eventBus.emit('show-merchant-overlay');
-      return;
-    }
-    const next = path[0];
-    const stepDc = next.col - this.playerPos.col;
-    const stepDr = next.row - this.playerPos.row;
-    this.movePlayer(stepDc, stepDr);
-    this.time.delayedCall(220, () => {
-      if (this.playerPos.col === next.col && this.playerPos.row === next.row) {
-        this.walkPathThenMerchant(path.slice(1), _sprite, _label, _coin);
-      } else if (this.merchantTile) {
-        const replan = this.findPath(this.merchantTile.col, this.merchantTile.row);
-        if (replan) this.walkPathThenMerchant(replan, _sprite, _label, _coin);
       }
     });
   }
@@ -838,6 +825,8 @@ export class TownMapScene extends Phaser.Scene {
   private setupControls(): void {
     if (this.input.keyboard) {
       this.input.keyboard.on('keydown', (e: KeyboardEvent) => {
+        if (!this.input.enabled || this.visiting || this.walkingToBuilding || document.body.classList.contains('desk-blocked') ||
+            (e.target instanceof HTMLElement && e.target.closest('input, textarea, button'))) return;
         switch (e.key) {
           case 'ArrowUp': case 'w': case 'W': this.movePlayer(0, -1); break;
           case 'ArrowDown': case 's': case 'S': this.movePlayer(0, 1); break;
@@ -852,6 +841,7 @@ export class TownMapScene extends Phaser.Scene {
 
     // Tap to move
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+      if (this.visiting || this.walkingToBuilding || document.body.classList.contains('desk-blocked')) return;
       const wx = pointer.worldX;
       const wy = pointer.worldY;
       if (wx < GRID_LEFT || wx > GRID_LEFT + GRID_W || wy < GRID_TOP || wy > GRID_TOP + GRID_H) return;
@@ -984,9 +974,6 @@ export class TownMapScene extends Phaser.Scene {
       if (this.isMoving) this.isMoving = false;
     });
 
-    // Close any open town overlay when the player moves
-    eventBus.emit('close-town-overlay');
-
     // Walk animation
     const dir = Math.abs(dx) > Math.abs(dy)
       ? (dx > 0 ? 'east' : 'west')
@@ -1070,14 +1057,14 @@ export class TownMapScene extends Phaser.Scene {
     // door tile) silently triggered the job board overlay instead.
     if (this.activeDoor && (this.activeDoor.id === 'jobs' || this.activeDoor.id === 'guildhall') &&
         this.playerPos.col === this.activeDoor.doorCol && this.playerPos.row === this.activeDoor.doorRow &&
-        (!this.walkingToBuilding || this.walkingToBuilding.id === this.activeDoor.id)) {
+        !this.walkingToBuilding && !this.visiting) {
       this.enterBuilding(this.activeDoor);
     }
 
     if (this.promptText) {
       if (this.activeDoor) {
         // Check if there's an accepted job to start here
-        const hasJob = this.activeDoor.id !== 'jobs' && this.activeDoor.id !== 'carpenter';
+        const hasJob = !!getAcceptedJob() && this.activeDoor.name === destination(getAcceptedJob()!);
         this.promptText.setText(hasJob ? `Start job at ${this.activeDoor.name}` : `Enter ${this.activeDoor.name}`);
         this.promptText.setAlpha(1);
       } else {
@@ -1088,17 +1075,17 @@ export class TownMapScene extends Phaser.Scene {
     // Highlight/unhighlight building labels
     if (prevDoor && prevDoor !== this.activeDoor) {
       const prevLabel = this.buildingLabels.get(prevDoor.id);
-      if (prevLabel) prevLabel.setColor('#8b7355');
+      if (prevLabel) prevLabel.setColor('#f4d39d');
     }
     if (this.activeDoor) {
       const label = this.buildingLabels.get(this.activeDoor.id);
-      if (label) label.setColor('#c4956a');
+      if (label) label.setColor('#fff5bf');
     }
 
     // Check for stray cat proximity — show prompt when nearby, tap to recruit
     for (const stray of this.strayCats) {
       const dist = Math.abs(this.playerPos.col - stray.col) + Math.abs(this.playerPos.row - stray.row);
-      if (dist <= 2) {
+      if (dist <= 1) {
         if (this.promptText) {
           this.promptText.setText(`Tap to talk to stray`);
           this.promptText.setAlpha(1);
@@ -1106,28 +1093,6 @@ export class TownMapScene extends Phaser.Scene {
         return; // Don't show building prompt if near a stray
       }
     }
-  }
-
-  private walkToThenInteractStray(col: number, row: number, breedId: string): void {
-    const dc = col - this.playerPos.col;
-    const dr = row - this.playerPos.row;
-    if (Math.abs(dc) + Math.abs(dr) <= 1) {
-      // Close enough — trigger recruit
-      eventBus.emit('recruit-cat', breedId);
-      const stray = this.strayCats.find((s) => s.breed === breedId);
-      if (stray) {
-        stray.sprite.destroy();
-        stray.nameLabel.destroy();
-        this.strayCats = this.strayCats.filter((s) => s !== stray);
-      }
-      return;
-    }
-    if (Math.abs(dc) > Math.abs(dr)) {
-      this.movePlayer(dc > 0 ? 1 : -1, 0);
-    } else {
-      this.movePlayer(0, dr > 0 ? 1 : -1);
-    }
-    this.time.delayedCall(220, () => this.walkToThenInteractStray(col, row, breedId));
   }
 
   private walkToThenEnter(b: BuildingDef): void {
@@ -1155,6 +1120,7 @@ export class TownMapScene extends Phaser.Scene {
   private walkPathThenEnter(path: Array<{ col: number; row: number }>, b: BuildingDef): void {
     if (path.length === 0) {
       this.walkingToBuilding = null;
+      this.events.emit('arrival');
       this.enterBuilding(b);
       return;
     }

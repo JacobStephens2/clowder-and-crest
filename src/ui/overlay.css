@@ -1090,3 +1090,374 @@ button:disabled {
     transform: none;
   }
 }
+
+/* The town is the backdrop for the portrait playfield. On wide screens the
+   two leaves of the ledger sit outside Phaser's input coordinates. */
+:root {
+  --ink: #1d1816;
+  --paper: #f7dfb4;
+  --muted: #c9ae8b;
+  --gilt: #eeb85f;
+  --edge: #74533a;
+  --field: min(46.20853vh, 470px);
+}
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  background: linear-gradient(#1b1213ad,#140f10e6), url('/assets/sprites/scenes/town_dusk.png') center / cover;
+  image-rendering: pixelated;
+}
+body.title-view::before {
+  background-image: linear-gradient(#19112430, #14091355), url('/assets/sprites/scenes/town.png');
+}
+#game-wrapper {
+  background: #1c1b19;
+  box-shadow: 0 0 0 1px #805238, 0 12px 48px #0c0709a8;
+}
+#bottom-bar {
+  max-width: 390px;
+  margin-inline: auto;
+  background: #201918;
+  border-top: 1px solid var(--edge);
+}
+#status-bar {
+  background: #201918;
+  color: var(--paper);
+  padding: 4px 10px;
+  font-size: 13px;
+  border-color: #57412e;
+}
+#status-bar span, #status-pause { color: var(--paper) !important; }
+#status-pause { min-height: 28px; min-width: 28px; }
+.nav-btn { color: #c9ae8b; font-size: 13px; }
+.nav-icon { height: 26px; line-height: 26px; }
+.nav-icon img { width: 34px; height: 27px; object-fit: contain; image-rendering: pixelated; }
+.nav-btn[data-scene="guildhall"] img { transform: scale(1.35); }
+.nav-btn:hover, .nav-btn.active { color: #ffda92; background: #35261e; box-shadow: inset 0 2px #ecb863; }
+#guild-wish { max-width: min(94vw, 340px); bottom: 70px !important; }
+#guild-wish > div > div { overflow-wrap: anywhere; }
+#guild-wish > div > span { white-space: normal !important; color: #d0b18e !important; }
+#guild-wish > div > div > div:nth-child(2) { color: #e0bf94 !important; }
+@media (max-width: 959px), (max-height: 599px) {
+  body.at-home:has(#guild-wish[style*="display: block"]) #guild-end-day {
+    left: calc(50% + min(47vw, 181px) - 38px) !important;
+    padding: 14px 8px !important;
+    width: 76px;
+  }
+  body.at-home #guild-wish {
+    width: min(94vw - 84px, 278px) !important;
+    left: calc(50% - 42px) !important;
+  }
+}
+body.desk-blocked :is(#guild-wish,#guild-end-day), .guild-desk { display: none !important; }
+body.on-job #status-pause { display: none; }
+body.on-job #bottom-bar { display: none !important; }
+body:has(.result-overlay, .conversation-overlay, .assign-overlay:not(.job-picker)) #bottom-bar { visibility: hidden; }
+:focus-visible { outline: 2px solid #ffe09a; outline-offset: -3px; }
+.name-prompt-overlay { background: #160f10ed; overflow-y: auto; justify-content: safe center; }
+.name-prompt-overlay p { max-width: 330px; color: var(--muted); }
+.name-prompt-overlay .name-prompt-portrait { max-height: 28vh; object-fit: cover; }
+.name-prompt-overlay .cat-name-submit { min-width: 260px; }
+.name-prompt-overlay button.name-prompt-back { color: var(--paper) !important; }
+.panel-close { color: var(--paper); border-color: var(--edge); background: var(--ink); z-index: 1; }
+.first-job {
+  position: fixed;
+  width: min(318px, 92vw);
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 23%;
+  z-index: 15;
+  background: linear-gradient(120deg,#39251b,#231b19);
+  border: 1px solid #b48954;
+  box-shadow: 0 8px 32px #000a, inset 0 0 0 4px #211813, inset 0 0 0 5px #74533a;
+  padding: 24px 22px 20px;
+  text-align: center;
+}
+.first-job p { font-style: italic; line-height: 1.45; margin-block: 15px; color: var(--paper); }
+.first-job .panel-close { top: 9px; right: 9px; width: 30px; height: 30px; }
+.desk-action {
+  display: block;
+  font: 15px Georgia, serif;
+  background: #385442;
+  color: #fff0cd;
+  border: 1px solid #8d9a67;
+  border-radius: 4px;
+  cursor: pointer;
+  width: 100%;
+  padding: 11px 6px;
+}
+.desk-action:hover { background: #4b6951; }
+.desk-label {
+  color: var(--gilt);
+  font: 600 10px/1.3 system-ui,sans-serif;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+}
+.desk-heading, .commission > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.desk-heading { margin: 0 0 14px; }
+.desk-heading h2, .guild-desk h2 { color: var(--paper); font: 23px/1.12 Georgia,serif; margin: 0; }
+.desk-news, .commission {
+  font-size: 14px;
+  line-height: 1.38;
+  padding: 10px 12px;
+  border-radius: 4px;
+  margin-bottom: 13px;
+  color: var(--paper);
+  background: #382621;
+}
+.commission {
+  border: 1px solid #745032;
+  background: linear-gradient(105deg, #47221e, #2e191a);
+}
+.commission strong { color: #ffd286; font-size: 16px; font-weight: normal; }
+.commission p { margin-top: 6px; font-size: 13px; }
+.commission b { color: #ffda8e; }
+.seal-strip { display: inline-flex; gap: 5px; }
+.seal-strip span {
+  color: #805949;
+  font-size: 12px;
+  border: 1px solid;
+  border-radius: 50%;
+  width: 23px;
+  line-height: 21px;
+  text-align: center;
+}
+.seal-strip .stamped { color: #fed471; background: #9d3320; box-shadow: inset 0 0 0 2px #701d16; }
+.offer {
+  width: 100%;
+  display: grid;
+  align-items: center;
+  grid-template-columns: 52px 1fr 12px;
+  gap: 2px 8px;
+  background: #2f251f;
+  color: var(--paper);
+  border: 1px solid #604634;
+  border-radius: 4px;
+  padding: 10px;
+  text-align: left;
+  margin-bottom: 10px;
+}
+.offer img { width: 54px; grid-row: 1 / 3; image-rendering: pixelated; }
+.offer-name { font-size: 16px; }
+.offer-arrow { grid-column: 3; grid-row: 1 / 3; font-size: 24px; color: var(--gilt); }
+.offer-place { color: var(--muted); font-size: 12px; text-transform: capitalize; }
+.offer-place em { color: #ffa58c; }
+.offer-games, .offer-pay { grid-column: 1 / -1; font-size: 13px; line-height: 1.4; }
+.offer-games { margin-top: 6px; color: #e7d7c3; }
+.offer-games b { color: #f8be53; }
+.offer-pay { color: #a6d5bd; display: flex; justify-content: space-between; align-items: center; }
+.offer-pay small { font-size: 12px; color: var(--muted); }
+.offer.featured, .minigame-btn.featured { border-color: #d09a4d; box-shadow: inset 3px 0 #d09a4d; }
+.offer:hover, .offer:active, .desk-cat:hover { background: #463326; border-color: #eac892; }
+.town-overlay {
+  top: 0;
+  z-index: 25;
+  background: #1c1716fa;
+  padding: 22px 18px 26px;
+  touch-action: pan-y;
+}
+.town-overlay .desk-heading { padding-right: 49px; }
+.town-overlay .panel-close { top: 16px; }
+.town-overlay .town-stationed-card { flex-wrap: wrap; }
+.town-overlay .rest-cat-btn { min-height: 28px; min-width: 42px; }
+#overlay-layer > .toast { pointer-events: none; }
+.assign-overlay, .result-overlay, .town-overlay, .panel, .menu-overlay, .guild-desk {
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #705136 transparent;
+}
+.assign-overlay, .result-overlay {
+  justify-content: safe center;
+  padding: 56px 18px 76px;
+  overflow-y: auto;
+  touch-action: pan-y;
+}
+.assign-overlay > *, .result-overlay > * { flex-shrink: 0; }
+.job-picker, .job-result { background: #191414f7; color: var(--paper); }
+.offer-heading, .job-lead { display: flex; gap: 12px; align-items: center; margin-bottom: 16px; }
+.offer-heading img { width: 72px; image-rendering: pixelated; }
+.offer-heading h2 { color: var(--paper); margin-top: 3px; }
+.job-lead img, .assign-cat-btn img { width: 52px; height: 62px; object-fit: cover; border-radius: 3px; border: 1px solid #836243; }
+.job-lead b, .assign-cat-btn b { color: var(--paper); overflow-wrap: anywhere; }
+.job-lead small, .assign-cat-btn small, .result-details small, .minigame-btn small {
+  display: block;
+  font-size: 13px;
+  color: var(--muted);
+  margin-top: 4px;
+  line-height: 1.35;
+}
+.job-lead { color: var(--muted); font-size: 15px; }
+.job-note, .job-picker .job-desc { color: var(--muted); font: 13px/1.45 Georgia,serif; margin: 0 0 10px; }
+.assign-cat-btn { color: var(--muted); padding: 8px; gap: 9px; }
+.assign-cat-btn strong { color: #99dcb9; margin-left: auto; white-space: nowrap; font-size: 13px; }
+.assign-cat-btn:hover { border-color: var(--gilt); }
+#change-cat { color: #a5ddc2; display: block; cursor: pointer; margin-top: 6px; background: transparent; border: none; text-decoration: underline; font: 14px Georgia,serif; }
+.assign-choice { flex-direction: column; gap: 9px; margin: 0 0 12px; }
+.assign-choice .minigame-btn { background: #283f34; color: var(--paper); text-align: left; font-size: 17px; }
+.minigame-btn strong { display: flex; justify-content: space-between; font-weight: normal; }
+.minigame-btn span { color: #ffce78; font-size: 14px; }
+.minigame-btn small { color: #c2d7c6; }
+.minigame-btn:hover { background: #395746; }
+.job-station { border-top: 1px solid #593f2e; padding-top: 8px; text-align: center; }
+.job-station div { color: #b39b83 !important; }
+.job-station button { padding: 10px 16px; cursor: pointer; border-radius: 4px; }
+.job-result { padding-block: 22px; text-align: center; }
+.job-result .victor { width: 108px; height: min(130px,19vh); border: 2px solid #a77c43; object-fit: cover; border-radius: 50% 50% 8px 8px; }
+.job-result h2 { color: var(--paper); margin-bottom: 8px; }
+.job-result .result-stars { color: #ffcf70; margin: 6px 0 2px; }
+.job-result .result-details { color: var(--muted); margin-bottom: 12px; }
+.job-result .fish-earned { color: #ace5bc; }
+.job-result progress { width: 100%; height: 7px; accent-color: #e2ad5d; }
+.job-result .commission { width: 100%; }
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes star-arrival { 0% { opacity: 0; transform: translateY(8px) scale(.3); } 80% { transform: scale(1.25); } }
+  .job-result .result-stars span { display: inline-block; animation: star-arrival .28s ease backwards; }
+  .job-result .result-stars span:nth-child(2) { animation-delay: .13s; }
+  .job-result .result-stars span:nth-child(3) { animation-delay: .26s; }
+}
+@media (min-width: 960px) and (min-height: 600px) {
+  #game-wrapper, #bottom-bar { width: var(--field); max-width: none; }
+  #game-wrapper { max-height: 1017px; top: max(0px, 50vh - 508.5px); }
+  #bottom-bar { position: absolute; bottom: 0; height: clamp(50px,7.4vh,64px); }
+  #status-bar { height: clamp(32px,4.74vh,42px); font-size: clamp(11px,1.7vh,15px); }
+  body.in-town .guild-desk {
+    --gap: clamp(12px,2vw,32px);
+    position: fixed;
+    display: flex !important;
+    flex-direction: column;
+    width: min(335px, calc((100vw - var(--field)) / 2 - var(--gap) * 2));
+    top: 50%;
+    transform: translateY(-50%);
+    padding: clamp(14px,1.5vw,23px);
+    max-height: min(94vh, 930px);
+    overflow-y: auto;
+    background: linear-gradient(155deg, #281d19fa, #191415fa);
+    border: 1px solid #9c7046;
+    box-shadow: inset 0 0 0 4px #1a1210, inset 0 0 0 5px #5f4431, 0 14px 40px #0008;
+    color: var(--paper);
+    touch-action: pan-y;
+  }
+  #roster-desk { right: calc(50% + var(--field) / 2 + var(--gap)); }
+  #jobs-desk { left: calc(50% + var(--field) / 2 + var(--gap)); }
+  .guild-desk[inert] { opacity: .52; }
+  .guild-desk > * { flex-shrink: 0; }
+  .guild-desk header { display: flex; align-items: center; gap: 10px; }
+  .guild-desk header img { width: 58px; image-rendering: pixelated; }
+  .chapter-goals { padding: 15px 0; margin: 13px 0 20px; border-block: 1px solid #664732; }
+  .chapter-goals p, .guild-desk footer p { font-size: 14px; color: var(--muted); margin-top: 10px; line-height: 1.4; }
+  .chapter-goal { display: flex; align-items: center; gap: 10px; margin-top: 8px; font-size: 14px; }
+  .chapter-goal progress { flex: 1; min-width: 20px; height: 9px; accent-color: #dc9d51; }
+  .desk-cat {
+    width: 100%; display: flex; align-items: center; gap: 12px; background: transparent; cursor: pointer;
+    border: 1px solid transparent; border-radius: 4px; text-align: left; font: 15px Georgia,serif;
+    margin-bottom: 4px; color: var(--paper); overflow-wrap: anywhere; padding: 4px;
+  }
+  .desk-cat img { width: 49px; height: 56px; object-fit: cover; border: 1px solid var(--edge); border-radius: 3px; }
+  .desk-cat span:last-child { margin-left: auto; text-align: right; font-size: 13px; }
+  .desk-cat .ready { color: #a8d8a0; }
+  .desk-cat small { display: block; color: var(--muted); margin-top: 3px; font-size: 12px; }
+  .guild-desk footer { border-top: 1px solid #64442f; padding-top: 14px; margin-top: 10px; }
+  .guild-desk .desk-action { margin-top: 10px; }
+  #jobs-desk footer { display: flex; gap: 8px; padding: 0; margin: 0; border: none; }
+  #jobs-desk footer button { font-size: 14px; }
+  #jobs-desk footer button:last-child { background: #432c24; border-color: var(--edge); width: 44%; }
+  #jobs-desk footer button:last-child:hover { background: #603c29; }
+  #guild-end-day { display: none !important; }
+  .guild-desk .desk-scroll {
+    flex: 0 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: #79543c transparent;
+  }
+  #jobs-desk footer { padding-top: 6px; }
+  #roster-desk #guild-wish {
+    position: relative !important;
+    left: auto !important;
+    bottom: auto !important;
+    transform: none !important;
+    width: 100% !important;
+    margin-top: 12px;
+  }
+  #roster-desk #guild-wish > div { flex-wrap: wrap; gap: 5px; }
+  #roster-desk #guild-wish span { white-space: normal !important; }
+  #roster-desk #guild-wish > div > span { color: #d0b18e !important; font-size: 12px !important; }
+  #guild-wish-dismiss { color: #dfc294 !important; }
+  .first-job { width: min(305px, calc(var(--field) - 24px)); }
+}
+body.on-job #status-bar { display: none !important; }
+.toast { width: max-content; max-width: 94%; text-align: center; }
+.nav-btn[data-scene="cats"] img { transform: scale(1.7); transform-origin: 50% 80%; }
+.nav-btn .nav-icon { display: grid; place-items: center; }
+.offer img { transform: scale(1.5); transform-origin: 65% 60%; }
+
+.day-transition-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: grid;
+  place-items: center;
+  background: #100c10dc;
+  transition: opacity .2s;
+  opacity: 0;
+  cursor: pointer;
+}
+.dawn-report {
+  width: min(91vw, 380px);
+  max-height: 89dvh;
+  overflow: auto;
+  background: #291e1b;
+  border: 1px solid #be8952;
+  box-shadow: 0 0 0 4px #211412, 0 0 0 5px #855e3f;
+  text-align: center;
+  color: var(--paper);
+  padding: 24px;
+  line-height: 1.45;
+  font-size: 15px;
+}
+.dawn-report h2 { font-size: 30px; margin: 4px 0 8px; }
+.dawn-report p { margin: 12px 0; }
+.dawn-report strong { color: #a7d9be; }
+.dawn-report .dawn-tip { border-top: 1px solid var(--edge); padding-top: 12px; color: #ffcd82; }
+.dawn-report button { width: 100%; margin-top: 14px; }
+
+.feast-party {
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  min-height: 88px;
+  margin: 12px 0;
+  padding: 0 0 8px;
+  background: linear-gradient(#1b121440, #160f1155), url('/assets/sprites/scenes/guildhall.png') center 62% / cover;
+  border: 1px solid var(--edge);
+  image-rendering: pixelated;
+}
+.feast-party img { width: 68px; min-width: 0; object-fit: contain; filter: drop-shadow(0 3px 1px #130f0e); }
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes feast-hop { 50% { transform: translateY(-9px); } }
+  .feast-party img { animation: feast-hop .6s ease-in-out 3; }
+  .feast-party img:nth-child(even) { animation-delay: .25s; }
+}
+
+.scene-tutorial {
+  position: fixed;
+  inset: 0;
+  background: #100b0edb;
+  z-index: 9999;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.scene-tutorial .dawn-report { width: min(91vw, 345px); }
+.scene-tutorial h2 { font-size: 23px; color: var(--gilt); }
+.scene-tutorial p { line-height: 1.6; color: var(--paper); }

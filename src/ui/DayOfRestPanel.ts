@@ -7,10 +7,8 @@
 // and zero-pressure.
 //
 // Design principles (from todo/game/minigame-mode/minigame-mode-council.md):
-//   - **Never on the title screen.** Lives behind the menu, never ahead
-//     of the campaign. The player must have already begun a save to
-//     reach it. (Showcase URL/gesture flow loads the demo save into a
-//     slot first, *then* the player opens the menu — same path.)
+//   - **Optional.** Open from the menu, or from the title screen
+//     with all memories available after a spoiler warning.
 //   - **Progressive unlock by first completion.** Each minigame appears
 //     as a locked card until the player has finished it at least once
 //     in the campaign (or via the demo save). Unlocked cards show a
@@ -29,7 +27,7 @@
 //
 // PuzzleScene (Rush Hour) is the exception: it writes the raw config id
 // (e.g. "easy_1") instead of a typed prefix, so we treat any key matching
-// /^(easy|medium|hard)_\d+$/ as a Rush Hour completion.
+// /^(?:gen_)?(easy|medium|hard)_\d+(?:_\d+)?$/ as a Rush Hour completion.
 
 import type { SaveData } from '../systems/SaveManager';
 import { eventBus } from '../utils/events';
@@ -165,7 +163,7 @@ const MINIGAMES: MinigameDef[] = [
     title: 'Rush Hour',
     tagline: 'Slide blocks. Find the only way out.',
     sceneKey: 'PuzzleScene',
-    unlockedBy: { test: (ks) => ks.some((k) => /^(easy|medium|hard)_\d+$/.test(k)) },
+    unlockedBy: { test: (ks) => ks.some((k) => /^(?:gen_)?(easy|medium|hard)_\d+(?:_\d+)?$/.test(k)) },
     difficulties: ['easy', 'medium', 'hard'],
   },
   // ── Chapter 5 (3 new: pounce, heist, stealth) ──
@@ -547,6 +545,23 @@ function showDifficultyPicker(mg: MinigameDef): void {
  *  minigame scenes pass them through to the puzzle-complete event, but
  *  PracticeMode.isPracticeRun() makes the main.ts handler short-circuit
  *  before any of those fields are read for reward calculations. */
+let lastPractice: { name: string; replay: () => void } | undefined;
+
+export function takePracticeResult(stars: number) {
+  const last = lastPractice;
+  lastPractice = undefined;
+  if (!last) return {};
+  // A local practice record belongs to this device, never a campaign slot.
+  let best = stars;
+  try {
+    const key = 'clowder.practice.best.' + last.name;
+    const previous = Number(localStorage.getItem(key));
+    if (previous >= 1 && previous <= 3) best = Math.max(stars, previous);
+    if (stars > previous) localStorage.setItem(key, String(stars));
+  } catch { /* Private browsing may disable storage. Replay still works. */ }
+  return { jobName: last.name, onReplay: last.replay, best };
+}
+
 function launchPracticeRun(mg: MinigameDef, difficulty: 'easy' | 'medium' | 'hard'): void {
   const gameState = deps.getGameState();
   if (!gameState) return;
@@ -572,12 +587,14 @@ function launchPracticeRun(mg: MinigameDef, difficulty: 'easy' | 'medium' | 'har
     CourierRunScene: 'courier_run',
     PounceScene: 'pounce',
     BrawlScene: 'brawl',
+    RoofScoutScene: 'roof_scout',
   };
   const trackset = tracksetMap[mg.sceneKey] ?? 'normal';
 
   // Mark the run BEFORE we touch any other state — the puzzle-complete
   // and puzzle-quit handlers check this flag at the very top of their
   // bodies and short-circuit if it's set.
+  lastPractice = { name: `${mg.title} · ${difficulty}`, replay: () => launchPracticeRun(mg, difficulty) };
   beginPracticeRun({ resumeTrackset: 'normal' });
 
   // Clear our paused-scenes tracking — switchScene below will stop them

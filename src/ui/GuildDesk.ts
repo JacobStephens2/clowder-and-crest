@@ -1,0 +1,123 @@
+import { esc } from '../utils/helpers';
+import { BREED_NAMES, CHAPTER_TRIGGERS } from '../utils/constants';
+import type { CatSaveData, SaveData } from '../systems/SaveManager';
+import { getChapterName, getLongWinterDay, getPlagueProgress, isRestDay } from '../systems/ProgressionManager';
+import { getCurrentFestival } from '../systems/GameSystems';
+import { getReputationLabel } from '../systems/ReputationSystem';
+import { calculateDailyUpkeep, calculateStationedDailyIncome } from '../systems/GuildMetrics';
+import { approaches, destination, getApproaches, jobArt } from '../systems/Approaches';
+import { commission, openOffers, readyCats, sealCount, workday } from '../systems/Workday';
+
+export function portrait(save: SaveData, cat: CatSaveData, expression: 'neutral' | 'happy' = 'neutral'): string {
+  const breed = cat.isPlayer && save.playerCatGender === 'female' ? 'wildcat_female' : cat.breed;
+  return `assets/sprites/portraits/${breed}_${expression}.png`;
+}
+
+export function sealStrip(save: SaveData): string {
+  const count = save.flags.feastTonight ? 3 : sealCount(save);
+  return `<span class="seal-strip" aria-label="${count} of 3 seals">${[1,2,3].map(i =>
+    `<span class="${i <= count ? 'stamped' : ''}">◆</span>`).join('')}</span>`;
+}
+
+function notice(save: SaveData): string {
+  if (getLongWinterDay(save)) return `Long Winter · Day ${getLongWinterDay(save)} of 5. The town is snowed in. End the day to weather the storm.`;
+  if (isRestDay(save)) return 'Day of Rest · The board reopens tomorrow. Replay your favourite games in the menu.';
+  const festival = getCurrentFestival(save.day, save);
+  if (festival) return `${festival.name} · ${festival.bonus}`;
+  if (save.chapter === 6 && !save.flags.rivalDefeated) {
+    const { contested, won } = workday(save);
+    return `Silver Paws · Influence ${Number(save.flags.rivalInfluence ?? 0)}. Win both contested jobs to lower it by 2. Defended ${contested.filter(id => won.includes(id)).length}/${contested.length}.`;
+  }
+  if (save.flags.ratPlagueStarted && !save.flags.ratPlagueResolved) return `Plague relief · ${getPlagueProgress(save)}/5. Finish any job or station a ratcatcher.`;
+  if (save.flags.inquisitionStarted && !save.flags.inquisitionResolved) return 'The Inquisitor is watching. Guard and sacred work earn favour.';
+  return '';
+}
+
+// The compact board on the map and the wide-screen board share one offer list.
+export function jobBoardHtml(save: SaveData): string {
+  const request = commission(save);
+  const jobs = openOffers(save);
+  const available = readyCats(save).length;
+  const info = notice(save);
+  const sealed = save.flags.lastSealDay === save.day;
+  const featured = jobs.find(job => job.id === request?.job.id);
+  const blurb = save.flags.feastTonight ? 'Guild feast tonight! The town pays your upkeep.'
+    : sealed ? 'Seal earned. Three seals earn a feast.'
+    : !featured || !request ? 'A new commission arrives next workday.'
+    : `Win with <b>${approaches[request.game][0]}</b> for a seal. Earn ★★ to work again. Three seals earn a feast.`;
+  const listings = jobs.sort((a,b) => Number(b === featured) - Number(a === featured) || Number(!!b.contested) - Number(!!a.contested));
+  return `
+    <div class="desk-heading"><h2>Job Board</h2><span>Day ${save.day}</span></div>
+    ${info ? `<div class="desk-news">${info}</div>` : ''}
+    ${request ? `<div class="commission"><div><strong>Town commission</strong>${sealStrip(save)}</div><p>${blurb}</p></div>` : ''}
+    ${!available && jobs.length ? `<p class="desk-news">No cats free. ${save.stationedCats.length ? 'Recall a stationed cat' : 'Meet a stray in town'} or end the day.</p>` : ''}
+    ${!jobs.length && request ? '<p class="desk-news">That’s the last job on the board. Time to head home.</p>' : ''}
+    ${listings.map(job => {
+      const featuredGame = job === featured ? request?.game : undefined;
+      const games = getApproaches(job, save.chapter).map(key =>
+        key === featuredGame ? `<b>◆ ${approaches[key][0]}</b>` : approaches[key][0]).join(' · ');
+      return `<button class="offer town-job-accept ${featuredGame ? 'featured' : ''}" data-job-id="${job.id}" ${available ? '' : 'disabled'}>
+        <img src="${jobArt(job)}" alt="">
+        <span class="offer-name">${job.name}</span><span class="offer-arrow">›</span>
+        <span class="offer-place">${destination(job)} · ${job.difficulty}${job.contested ? ' · <em>Contested</em>' : ''}${job.category === 'shadow' ? ' · <em>Shadow</em>' : ''}</span>
+        <span class="offer-games">${games}</span>
+        <span class="offer-pay">${job.baseReward}–${job.maxReward} fish base <small>★★★ ×2</small></span>
+      </button>`;
+    }).join('')}`;
+}
+
+function goals(save: SaveData): string {
+  const next = CHAPTER_TRIGGERS[save.chapter];
+  if (!next) return `<p>${save.totalJobsCompleted} jobs · ${save.totalFishEarned} fish earned</p>`;
+  const bars = ([
+    ['Jobs', save.totalJobsCompleted, next.jobs],
+    ['Cats', save.cats.length, next.cats],
+    ['Fish earned', save.totalFishEarned, next.fish],
+  ] as const).filter(([, , target]) => target).map(([name, value, target]) =>
+    `<div class="chapter-goal"><span>${name}</span><progress max="${target}" value="${value}"></progress>${value}/${target}</div>`).join('');
+  const extra = save.chapter === 4 && !save.flags.longWinterResolved ? 'Prepare for five days without a job board.' :
+    save.chapter === 1 && save.cats.length < 2 ? 'Meet strays in Town to recruit your first companion.' : '';
+  return `<span class="desk-label">Next · ${getChapterName(next.chapter)}</span>${bars}${extra ? `<p>${extra}</p>` : ''}`;
+}
+
+function rosterHtml(save: SaveData): string {
+  const ready = readyCats(save);
+  const upkeep = save.flags.feastTonight ? 0 : calculateDailyUpkeep(save);
+  return `
+    <header><img src="assets/sprites/crest.png" alt=""><div><span class="desk-label">Chapter ${save.chapter}</span><h2>${getChapterName(save.chapter)}</h2></div></header>
+    <div class="chapter-goals">${goals(save)}</div>
+    <div class="desk-heading"><h2>Your clowder</h2><span>${ready.length} ready</span></div>
+    <div class="desk-roster">${save.cats.map(cat => {
+      const status = ready.includes(cat) ? 'Ready' : save.stationedCats.some(s => s.catId === cat.id) ? 'Stationed' : 'Worked';
+      return `<button data-desk="cats" class="desk-cat">
+        <img alt="" src="${portrait(save, cat)}">
+        <span><b>${esc(cat.name)}</b><small>Lv. ${cat.level} · ${esc(BREED_NAMES[cat.breed])}</small></span>
+        <span class="${status === 'Ready' ? 'ready' : ''}">${status}<small>${cat.mood}</small></span>
+      </button>`;
+    }).join('')}</div>
+    <footer><span class="desk-label">${esc(getReputationLabel(save.reputationScore))} reputation</span>
+      <p>Upkeep −${upkeep} fish · Stations ~+${calculateStationedDailyIncome(save)}</p>
+      <button class="desk-action" data-desk="town">Explore town</button>
+    </footer>`;
+}
+
+let lastRoster = '';
+let lastBoard = '';
+
+export function renderGuildDesk(save: SaveData, wish: HTMLElement): void {
+  const left = document.getElementById('roster-desk')!;
+  const right = document.getElementById('jobs-desk')!;
+  const roster = rosterHtml(save);
+  const board = jobBoardHtml(save);
+  // Keep focus and scroll position through unconnected HUD changes.
+  if (roster !== lastRoster) {
+    lastRoster = roster;
+    left.innerHTML = `<div class="desk-scroll">${roster}</div>`;
+  }
+  if (wish.parentElement !== left) left.appendChild(wish);
+  if (board === lastBoard) return;
+  lastBoard = board;
+  right.innerHTML = `<div class="desk-scroll">${board}</div>
+    <footer><button class="desk-action" data-desk="jobs">Manage jobs &amp; stations</button>
+    <button class="desk-action" data-desk="end">End day</button></footer>`;
+}

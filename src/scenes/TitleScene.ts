@@ -51,7 +51,8 @@ export class TitleScene extends Phaser.Scene {
     // crest gesture wired up below.
     if (isShowcaseUrlRequested() && enterShowcase(this.session, showToastFn)) return;
 
-    this.cameras.main.setBackgroundColor('#1c1b19');
+    document.body.classList.add('title-view');
+    this.cameras.main.setBackgroundColor('#1c1214');
     this.cameras.main.setZoom(DPR);
     this.cameras.main.centerOn(GAME_WIDTH / 2, GAME_HEIGHT / 2);
 
@@ -59,6 +60,23 @@ export class TitleScene extends Phaser.Scene {
     // "Guild Motif"). The shared-leitmotif music identifies the title
     // screen as a distinct moment from the gameplay ambient pool.
     switchToTrackset('title');
+
+    // A gilt-edged hanging banner over the street. The same street art
+    // fills the surrounding viewport, with the title kept in the dark sky.
+    const backdrop = this.add.image(cx, GAME_HEIGHT, 'scene_town_dusk').setOrigin(0.5, 1);
+    backdrop.setDisplaySize(666, 426);
+    const veil = this.add.graphics();
+    for (let y = 418; y < 844; y += 2) {
+      veil.fillStyle(0x1c1214, Math.max(0.12, 1 - (y - 418) / 218));
+      veil.fillRect(0, y, GAME_WIDTH, 2);
+    }
+    for (const inset of [9, 14]) {
+      veil.lineStyle(1, 0xd49c58, inset === 9 ? 0.85 : 0.38);
+      veil.strokeRect(inset, inset, GAME_WIDTH - inset * 2, GAME_HEIGHT - inset * 2);
+    }
+    for (const x of [14, GAME_WIDTH - 14]) for (const y of [14, GAME_HEIGHT - 14]) {
+      this.add.rectangle(x, y, 9, 9, 0xd49c58).setAngle(45);
+    }
 
     // Rain particles (subtle lines falling). Animated in update() — using
     // events.on('update') leaks listeners past scene shutdown.
@@ -73,19 +91,13 @@ export class TitleScene extends Phaser.Scene {
       });
     }
 
-    // Vignette overlay
-    const vignette = this.add.graphics();
-    vignette.fillStyle(0x000000, 0.3);
-    vignette.fillRect(0, 0, GAME_WIDTH, 60);
-    vignette.fillRect(0, GAME_HEIGHT - 60, GAME_WIDTH, 60);
-
     // Crest logo
     if (this.textures.exists('crest')) {
-      const crest = this.add.sprite(cx, 115, 'crest');
-      crest.setScale(0.7);
+      const crest = this.add.sprite(cx, 93, 'crest');
+      crest.setScale(1.04);
       crest.texture.setFilter(Phaser.Textures.FilterMode.NEAREST);
       crest.setAlpha(0);
-      this.tweens.add({ targets: crest, alpha: 0.9, duration: 1500, ease: 'Sine.easeIn' });
+      this.tweens.add({ targets: crest, alpha: 1, duration: 620, ease: 'Sine.easeIn' });
 
       // Hidden showcase gesture: five quick taps on the crest loads the
       // bundled demo save. Mirrors the URL parameter path above for the
@@ -114,50 +126,40 @@ export class TitleScene extends Phaser.Scene {
     // zoom scales the canvas up to native device pixels. Without
     // this, Phaser renders at the internal resolution (e.g. 390px)
     // and the DPR zoom stretches it, making small text blurry.
-    const title1 = this.add.text(cx, 185, 'Clowder', {
+    const title1 = this.add.text(cx, 188, 'Clowder', {
       fontFamily: 'Georgia, serif',
-      fontSize: '48px',
-      color: '#c4956a',
+      fontSize: '58px',
+      color: '#ffe5af',
       resolution: DPR,
     }).setOrigin(0.5).setAlpha(0);
 
     const title2 = this.add.text(cx, 240, '& Crest', {
       fontFamily: 'Georgia, serif',
-      fontSize: '32px',
-      color: '#8b7355',
+      fontSize: '39px',
+      color: '#e7ad60',
       resolution: DPR,
     }).setOrigin(0.5).setAlpha(0);
 
     // Fade in titles
-    this.tweens.add({ targets: title1, alpha: 1, duration: 1200, ease: 'Sine.easeIn' });
-    this.tweens.add({ targets: title2, alpha: 1, duration: 1200, delay: 400, ease: 'Sine.easeIn' });
+    this.tweens.add({ targets: title1, alpha: 1, duration: 520, ease: 'Sine.easeIn' });
+    this.tweens.add({ targets: title2, alpha: 1, duration: 700, delay: 140, ease: 'Sine.easeIn' });
 
     // Decorative line
     const line = this.add.graphics();
     line.lineStyle(1, 0x6b5b3e, 0.6);
     line.lineBetween(cx - 80, 270, cx + 80, 270);
 
-    this.add.text(cx, 288, 'A Cat Guild Management Game', {
-      fontFamily: 'Georgia, serif',
-      fontSize: '13px',
-      color: '#6b5b3e',
-      resolution: DPR,
+    this.add.text(cx, 295, 'A stray. A storm. A guild of your own.', {
+      fontFamily: 'Georgia, serif', fontStyle: 'italic', fontSize: '16px',
+      color: '#edcda5', resolution: DPR,
     }).setOrigin(0.5);
 
-    this.add.text(cx, 315, 'Recruit cats. Take jobs. Solve puzzles.\nBuild your guild from rags to riches.', {
-      fontFamily: 'Georgia, serif',
-      fontSize: '10px',
-      color: '#555',
-      align: 'center',
-      resolution: DPR,
-    }).setOrigin(0.5);
-
-    // Stone wall
-    const wallGfx = this.add.graphics();
-    wallGfx.fillStyle(0x2a2620, 0.8);
-    wallGfx.fillRect(cx - 60, 405, 120, 20);
-    wallGfx.lineStyle(1, 0x3a3530, 0.5);
-    wallGfx.lineBetween(cx - 60, 405, cx + 60, 405);
+    this.add.ellipse(cx, 416, 112, 12, 0x080505, 0.65);
+    for (const x of [cx - 105, cx + 105]) {
+      const glow = this.add.circle(x, 381, 26, 0xffb747, 0.07);
+      this.tweens.add({ targets: glow, alpha: 0.18, duration: 1300, yoyo: true, repeat: -1 });
+      this.add.image(x, 383, 'furniture_lantern').setScale(1.8);
+    }
 
     // Pixel art cat sitting on wall — only show breeds the player has
     // actually recruited across their saves (per user feedback
@@ -180,8 +182,8 @@ export class TitleScene extends Phaser.Scene {
     const titleDir = dirs[Math.floor(Math.random() * dirs.length)];
     const titleKey = `${titleBreed}_idle_${titleDir}`;
     const catKey = this.textures.exists(titleKey) ? titleKey : 'wildcat_idle_south';
-    const catSprite = this.add.sprite(cx, 382, catKey);
-    catSprite.setScale(3);
+    const catSprite = this.add.sprite(cx, 366, catKey);
+    catSprite.setScale(3.15);
     catSprite.texture.setFilter(Phaser.Textures.FilterMode.NEAREST);
 
     // Gentle idle bob
@@ -288,10 +290,10 @@ export class TitleScene extends Phaser.Scene {
     }, { tint: 'purple' });
 
     // Credits
-    this.add.text(cx, GAME_HEIGHT - 85, 'A game about cats, saints, and rats', {
+    this.add.text(cx, GAME_HEIGHT - 48, 'A game about cats, saints, and rats', {
       fontFamily: 'Georgia, serif',
-      fontSize: '11px',
-      color: '#444',
+      fontSize: '13px',
+      color: '#f1d197', backgroundColor: '#1c1214', padding: { x: 10, y: 6 },
       resolution: DPR,
     }).setOrigin(0.5);
 
@@ -299,6 +301,7 @@ export class TitleScene extends Phaser.Scene {
     this.events.once('shutdown', () => {
       this.time.removeAllEvents();
       this.tweens.killAll();
+      document.body.classList.remove('title-view');
       this.rainGfx = null;
       this.rainDrops = [];
       this.slotPicker?.remove();
@@ -532,13 +535,13 @@ export class TitleScene extends Phaser.Scene {
     opts?: { tint?: 'purple' }
   ): Phaser.GameObjects.Text {
     const isPurple = opts?.tint === 'purple';
-    const baseFill = isPurple ? 0x2a2030 : 0x2a2520;
-    const hoverFill = isPurple ? 0x3a2c46 : 0x3a3530;
-    const stroke = isPurple ? 0x5a4a6a : 0x6b5b3e;
-    const baseColor = isPurple ? '#bfa8d8' : '#c4956a';
-    const hoverColor = isPurple ? '#dac6f0' : '#ddb87a';
+    const baseFill = isPurple ? 0x2d2333 : 0x406148;
+    const hoverFill = isPurple ? 0x453251 : 0x517c59;
+    const stroke = isPurple ? 0x987e91 : 0xe5b972;
+    const baseColor = isPurple ? '#e0cbe8' : '#fff1c9';
+    const hoverColor = isPurple ? '#fff3fb' : '#ffffff';
 
-    const bg = this.add.rectangle(x, y, 200, 44, baseFill, 0.9);
+    const bg = this.add.rectangle(x, y, 244, 44, baseFill, 1);
     bg.setStrokeStyle(1, stroke);
     bg.setInteractive({ useHandCursor: true });
 

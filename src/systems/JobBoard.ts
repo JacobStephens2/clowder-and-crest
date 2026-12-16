@@ -2,6 +2,8 @@ import jobsData from '../data/jobs.json';
 import type { SaveData, CatSaveData } from './SaveManager';
 import type { StatName } from '../utils/constants';
 import { shuffled } from '../utils/helpers';
+import { getCurrentFestival } from './GameSystems';
+import { getLongWinterDay, isRestDay } from './ProgressionManager';
 import { hasTrait } from './CatManager';
 
 export interface JobDef {
@@ -45,35 +47,13 @@ export function generateDailyJobs(save: SaveData): JobDef[] {
   }
   // Chapter 4+: everything available
 
-  // Reputation-gated jobs
-  // Shadow jobs only appear for Questionable/Shadowed guilds (score < -10)
-  // Per playtest (2026-04-18): "add jobs that are shady / shadow
-  // aligned, but are more lucrative." From Ch.3+, one shadow job
-  // always appears regardless of reputation (the "shady stranger"
-  // temptation), but taking it still costs -3 reputation. The full
-  // shadow pool only opens at score < -10 as before.
-  let shadyStrangerAdded = false;
-  if (save.reputationScore >= -10) {
-    // Save one shadow job before filtering if Ch.3+ (shady stranger)
-    if (save.chapter >= 3) {
-      const shadowPool = available.filter((j) => j.category === 'shadow');
-      if (shadowPool.length > 0) {
-        const stranger = shadowPool[Math.floor(Math.random() * shadowPool.length)];
-        // Boost the reward to make it tempting
-        available = available.filter((j) => j.category !== 'shadow');
-        available.push({ ...stranger, baseReward: Math.floor(stranger.baseReward * 1.5), maxReward: Math.floor(stranger.maxReward * 1.5) });
-        shadyStrangerAdded = true;
-      } else {
-        available = available.filter((j) => j.category !== 'shadow');
-      }
-    } else {
-      available = available.filter((j) => j.category !== 'shadow');
-    }
-  }
-  // Saint's Vigil (crest_pilgrimage) only for Respected/Noble guilds (score >= 10)
-  if (save.reputationScore < 10) {
-    available = available.filter((j) => j.id !== 'crest_pilgrimage');
-  }
+  if (isRestDay(save) || getLongWinterDay(save)) return [];
+  if (save.reputationScore < 10) available = available.filter((job) => job.id !== 'crest_pilgrimage');
+
+  // Keep one tempting, premium offer for guilds outside the shadow pool.
+  const stranger = save.chapter >= 3 && save.reputationScore >= -10
+    ? shuffled(available.filter(job => job.category === 'shadow'))[0] : undefined;
+  if (stranger) available = available.filter(job => job.category !== 'shadow' || job.id === stranger.id);
 
   // Per playtest (2026-04-18): "make sure there are always enough
   // jobs in a day for the number of cats in the guild." The base is
@@ -82,33 +62,34 @@ export function generateDailyJobs(save: SaveData): JobDef[] {
   const baseCount = 3 + Math.floor(save.chapter / 2);
   const count = Math.min(Math.max(baseCount, save.cats.length), available.length);
 
-  // Chapter 3 rat plague: guarantee at least one pest control job each
-  // day so the plague is always advanceable, but the remaining slots
-  // draw from the full pool — including the new chapter-3 categories
-  // (sacred, detection) the user wants to try out. Previously this
-  // duplicated pest control 2x in the shuffle pool, which biased the
-  // entire board toward rats and crowded out the new minigame types.
-  let jobs: JobDef[];
-  if (save.chapter === 3 && !save.flags.ratPlagueResolved) {
-    const pestPool = available.filter((j) => j.category === 'pest_control');
-    const otherPool = available.filter((j) => j.category !== 'pest_control');
-    const guaranteedPest = pestPool.length > 0 ? [shuffled(pestPool)[0]] : [];
-    const fillCount = Math.max(0, count - guaranteedPest.length);
-    jobs = [...guaranteedPest, ...shuffled(otherPool).slice(0, fillCount)]
-      .map((job) => ({ ...job, contested: false }));
-  } else {
-    jobs = shuffled(available).slice(0, count).map((job) => ({ ...job, contested: false }));
+  const pool = shuffled(available);
+  const selected = new Set<JobDef>();
+  function reserve(category: string) {
+    const job = pool.find(j => j.category === category);
+    if (job) selected.add(job);
   }
-
-  // Chapter 6+: Mark 1-2 jobs as contested by the Silver Paws rival guild
-  if (save.chapter >= 6) {
-    const contestCount = Math.min(2, Math.floor(jobs.length / 2));
-    for (let i = 0; i < contestCount; i++) {
-      jobs[i].contested = true;
-    }
+  const festival = getCurrentFestival(save.day, save);
+  if (festival) reserve(festival.category);
+  if (save.chapter === 1 || (save.chapter === 3 && !save.flags.ratPlagueResolved)) reserve('pest_control');
+  if (save.chapter === 1) reserve('courier');
+  if (save.flags.inquisitionStarted && !save.flags.inquisitionResolved) {
+    reserve('sacred');
+    reserve('guard');
   }
+  if (stranger) selected.add(stranger);
+  // Give the player as many different games as possible before repeating.
+  for (const job of pool) reserve(job.category);
+  for (const job of pool) selected.add(job);
+  const jobs = [...selected].slice(0, count);
+  // The rival contests two ordinary contracts. Never force shadow work.
+  const contested = save.chapter === 6 && !save.flags.rivalDefeated
+    ? shuffled(jobs.filter(j => j.category !== 'shadow')).slice(0, 2) : [];
+  return jobs.map(job => makeOffer(job, job === stranger, contested.includes(job)));
+}
 
-  return jobs;
+export function makeOffer(job: JobDef, premium: boolean, contested: boolean): JobDef {
+  if (!premium || job.category !== 'shadow') return { ...job, contested };
+  return { ...job, contested, baseReward: Math.floor(job.baseReward * 1.5), maxReward: Math.floor(job.maxReward * 1.5) };
 }
 
 export function getStatMatchScore(cat: CatSaveData, job: JobDef): number {
@@ -127,7 +108,8 @@ export function getStatMatchScore(cat: CatSaveData, job: JobDef): number {
   if (hasTrait(cat, 'night_owl')) score += 0.05;
   if (hasTrait(cat, 'skittish') && job.difficulty === 'hard') score -= 0.1;
   if (hasTrait(cat, 'loyal')) score += 0.03;
-  if (hasTrait(cat, 'mischievous')) score += Math.random() > 0.5 ? 0.1 : -0.05;
+  // A mischievous cat has a knack for some jobs. Keep previews and pay in sync.
+  if (hasTrait(cat, 'mischievous')) score += (job.id.length + cat.breed.length) % 2 ? 0.1 : -0.05;
 
   // Mood modifiers
   if (cat.mood === 'happy') score += 0.1;

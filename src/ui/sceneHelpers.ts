@@ -115,11 +115,13 @@ export function showTutorialOverlay(
   if (options?.pauseScene) scene.scene.pause();
 
   const t = document.createElement('div');
-  t.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.85);z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;';
+  t.classList.add('scene-tutorial');
   t.innerHTML = `
-    <div style="color:#c4956a;font-family:Georgia,serif;font-size:22px;margin-bottom:12px">${title}</div>
-    <div style="color:#8b7355;font-family:Georgia,serif;font-size:14px;text-align:center;max-width:300px;line-height:1.6">${body}</div>
-    <div style="color:#6b5b3e;font-family:Georgia,serif;font-size:12px;margin-top:20px">Tap to start</div>
+    <div class="dawn-report">
+      <h2>${title}</h2>
+      <p>${body}</p>
+      <button class="desk-action">Tap to start</button>
+    </div>
   `;
   t.addEventListener('click', () => {
     t.remove();
@@ -127,6 +129,7 @@ export function showTutorialOverlay(
     onDismiss?.();
   });
   document.body.appendChild(t);
+  t.querySelector('button')?.focus({ preventScroll: true });
 }
 
 export function showMinigameTutorial(

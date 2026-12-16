@@ -5,3 +5,25 @@
 - **Save slot activation** - Entering play in a selected Save slot by establishing its checkpoint as the live guild before session startup or autosave.
 - **Upload snapshot** - A detached, slot-bound JSON checkpoint owned by Cloud Sync from synchronous capture through scheduling, transport, retry, and acknowledgment. Caller mutations cannot change its transmitted value or fingerprint; a retry captures the latest persisted Save slot anew.
 - **Sync baseline** - The opaque server hash paired with the local fingerprint of the accepted Upload snapshot or the persisted local checkpoint of a download. It acknowledges only that checkpoint. Later local progress remains local-newer. Failed, conflicting, or obsolete responses cannot establish a new baseline.
+
+## Guild jobs
+
+**Approach**
+
+A minigame a cat can play to complete a job. The available approaches depend on the job category and chapter.
+
+**Commission**
+
+The town’s request to finish a particular job using a specified **Approach**. The guild can still earn the usual pay by taking another **Approach**.
+
+**Guild seal**
+
+A mark the town awards for a completed **Commission**. Three seals earn a **Guild feast**. The seals carry over on days the guild skips a commission.
+
+**Encore**
+
+An extra job the same cat can take today after earning at least two stars on the **Commission**.
+
+**Guild feast**
+
+A night when the town covers the guild’s ordinary upkeep and feeds every cat. Winter fuel and other extraordinary expenses still cost fish.

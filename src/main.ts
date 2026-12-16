@@ -33,10 +33,12 @@ import {
 } from './systems/SaveManager';
 import { createCat, getBreed, addXp, hasTrait } from './systems/CatManager';
 import { earnFish, spendFish, calculateReward, collectStationedEarnings, isCatStationed } from './systems/Economy';
-import { getJob, getStatMatchScore, generateDailyJobs, getJobFlavor, type JobDef } from './systems/JobBoard';
+import { commission, workday, openOffers, readyCats, fitBonus, recordSuccess, settleRivalDay } from './systems/Workday';
+import { destination, type Approach } from './systems/Approaches';
+import { getJob, getStatMatchScore, type JobDef } from './systems/JobBoard';
 import { getPuzzleByDifficulty, generatePuzzle } from './systems/PuzzleGenerator';
 import { addBondPoints, processDailyBonds, grantBondRankReward, getBondRank, getBondPairs, getAvailableConversation } from './systems/BondSystem';
-import { checkChapterAdvance, checkRatPlagueResolution, checkInquisitionResolution, checkLongWinterStart, checkLongWinterResolution, getLongWinterDay, isLongWinterForcedChoiceDay, isLongWinterRelationalDay, isRestDay, getChapterName, getNextChapterHint } from './systems/ProgressionManager';
+import { checkChapterAdvance, getPlagueProgress, checkRatPlagueResolution, checkInquisitionResolution, checkLongWinterStart, checkLongWinterResolution, getLongWinterDay, isLongWinterForcedChoiceDay, isLongWinterRelationalDay, isRestDay, getChapterName, getNextChapterHint } from './systems/ProgressionManager';
 import { toggleMute, isMuted, switchToPuzzleMusic, switchToFightMusic, switchToNormalMusic, switchToTrackset, pauseMusic, resumeMusic } from './systems/MusicManager';
 import { playSfx } from './systems/SfxManager';
 import { stopDayTimer, resetDayTimer, updateTimeDisplay, setOnDayEnd, pauseDayTimer, resumeDayTimer, isPaused } from './systems/DayTimer';
@@ -46,7 +48,7 @@ import { updateWidgetData, guildDisplayName } from './systems/WidgetBridge';
 import { applyReputationShift, getReputationLabel, getReputationRecruitModifier, getReputationBonuses } from './systems/ReputationSystem';
 import { getComboMultiplier, updateCombo, getDailyWish, getCurrentFestival, trackEvent } from './systems/GameSystems';
 import { calculateDailyUpkeep, calculateOfflineStationedEarnings, calculateStationedDailyIncome } from './systems/GuildMetrics';
-import { getGuildFocusLines } from './systems/GuildFocus';
+import { jobBoardHtml, renderGuildDesk } from './ui/GuildDesk';
 import { showNarrativeOverlay } from './ui/narrativeOverlay';
 import { buildChapterIntroScene } from './data/chapterScenes';
 import { initPanels, showCatPanel, showMenuPanel, showFurnitureShop } from './ui/Panels';
@@ -58,18 +60,15 @@ import { showEndDaySuggestion } from './ui/overlays/EndDaySuggestion';
 import { showExileChoice as showExileChoiceOverlay } from './ui/overlays/ExileChoice';
 import { showDayTransitionOverlay, showToast as renderToast } from './ui/feedback';
 import { showGuildReport, showIntroStory, showTutorial } from './ui/onboarding';
-import { initJobFlow, showAssignOverlay, showResultOverlay, showPracticeResultOverlay, type ResultInfo, SPECIALIZATION_CATEGORIES } from './ui/jobFlow';
+import { initJobFlow, showAssignOverlay, showChoiceOverlay, showResultOverlay, showPracticeResultOverlay, type ResultInfo, SPECIALIZATION_CATEGORIES } from './ui/jobFlow';
 import { initSessionFlow } from './systems/SessionFlow';
 import { isPracticeRun, endPracticeRun } from './systems/PracticeMode';
 import { setPendingTitleDayOfRestReopen, consumePendingTitleDayOfRestReopen } from './systems/Showcase';
-import { initDayOfRest, showDayOfRestPanel } from './ui/DayOfRestPanel';
+import { initDayOfRest, showDayOfRestPanel, takePracticeResult } from './ui/DayOfRestPanel';
 
 // ──── Game State ────
 let gameState: SaveData | null = null;
-const catsWorkedToday = new Set<string>();
-const jobsCompletedToday = new Set<string>();
-let cachedDailyJobs: ReturnType<typeof generateDailyJobs> | null = null;
-let cachedJobDay = -1;
+let activeApproach: Approach | undefined;
 
 export function getGameState(): SaveData | null {
   return gameState;
@@ -79,7 +78,7 @@ export function getGameState(): SaveData | null {
  *  cat the player moves around is a cat that still hasn't worked
  *  that day." Returns the set of cat IDs that have worked today. */
 export function getWorkedCatIds(): Set<string> {
-  return catsWorkedToday;
+  return new Set(gameState ? workday(gameState).worked : []);
 }
 
 /** Read a numeric flag value (flags store mixed types). */
@@ -231,7 +230,10 @@ registerAppLifecycle({
 
 // ──── Keyboard shortcuts ────
 window.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && pauseBtn && gameState) {
+  if (e.key === 'Escape' && gameState && document.body.classList.contains('in-town')) {
+    const close = overlayLayer.querySelector<HTMLButtonElement>('.panel:not(.hidden) .panel-close, .menu-overlay .panel-close, .job-picker .panel-close, .town-overlay .panel-close');
+    if (close) { close.click(); return; }
+    if (!pauseBtn || (isPaused() && !pauseOverlay)) return;
     pauseBtn.click();
   }
 });
@@ -290,6 +292,7 @@ if (pauseBtn) {
   pauseBtn.addEventListener('click', () => {
     haptic.tap();
     if (isPaused()) {
+      if (!pauseOverlay) return;
       resumeDayTimer();
       resumeMusic();
       startPlaytimeSession();
@@ -322,10 +325,11 @@ if (pauseBtn) {
 
 // ──── Floating Guild View UI ────
 const guildEndDayBtn = document.createElement('button');
+guildEndDayBtn.id = 'guild-end-day';
 guildEndDayBtn.textContent = 'End Day';
 guildEndDayBtn.style.cssText = 'display:none;position:fixed;bottom:70px;left:50%;transform:translateX(-50%);padding:10px 28px;background:#2a2520;border:1px solid #6b5b3e;border-radius:8px;color:#c4956a;font-family:Georgia,serif;font-size:14px;cursor:pointer;z-index:500;';
 guildEndDayBtn.addEventListener('click', () => {
-  if (!gameState) return;
+  if (!gameState || !canUseDesk()) return;
   playSfx('day_bell', 0.4);
   // Day-end is a meaningful, contemplative beat — a soft settle rather than a
   // sharp tap. On iOS this is a light thud with a trailing close; on Android it
@@ -335,12 +339,12 @@ guildEndDayBtn.addEventListener('click', () => {
   showDayTransitionOverlay(gameState.day, () => {}, gameState, result);
   saveGame(gameState);
   updateStatusBar();
-  switchScene('GuildhallScene');
 });
 document.body.appendChild(guildEndDayBtn);
 
 // Floating wish banner for guild view
 const guildWishBanner = document.createElement('div');
+guildWishBanner.id = 'guild-wish';
 // Per playtest (2026-04-18): "when showing a wish in the town scene,
 // put it at the bottom of the screen rather than the top." Moved
 // from top:38px to bottom:90px so it doesn't obscure the cat or
@@ -435,7 +439,8 @@ function updateGuildWishBanner(): void {
     guildWishBanner.style.display = 'none';
     showToast('Wish hidden — still visible in the guildhall');
   });
-  document.getElementById('guild-fulfill-wish')?.addEventListener('click', () => {
+  document.getElementById('guild-fulfill-wish')?.addEventListener('click', (event) => {
+    event.stopPropagation();
     if (!gameState || gameState.fish < 5) { showToast('Not enough fish!'); return; }
     gameState.flags[`wish_day_${gameState.day}`] = true;
     gameState.fish -= 5;
@@ -459,6 +464,7 @@ function updateGuildWishBanner(): void {
     updateStatusBar();
     showToast(`${esc(wish.catName)} is delighted! ${wish.reward}`);
     guildWishBanner.style.display = 'none';
+    if (game.scene.isActive('GuildhallScene')) switchScene('GuildhallScene');
   });
 }
 
@@ -476,22 +482,56 @@ guildWishBanner.addEventListener('click', (event) => {
 statusFish.style.cursor = 'pointer';
 statusFish.addEventListener('click', () => {
   if (!gameState) return;
-  const cats = gameState.cats.length;
-  const rooms = gameState.rooms.filter((r: any) => r.unlocked).length;
-  const dailyUpkeep = cats * 2 + rooms;
-  const stationedIncome = gameState.stationedCats?.length ?? 0;
-  const netDaily = stationedIncome * 2 - dailyUpkeep;
-  const sign = netDaily >= 0 ? '+' : '';
-  showToast(
-    `Daily economy: ${cats} cats + ${rooms} rooms = -${dailyUpkeep} fish upkeep. ` +
-    `${stationedIncome} stationed = +${stationedIncome * 2} income. ` +
-    `Net: ${sign}${netDaily} fish/day. Balance: ${gameState.fish} fish.`
-  );
+  const dailyUpkeep = gameState.flags.feastTonight ? 0 : calculateDailyUpkeep(gameState);
+  const stationed = calculateStationedDailyIncome(gameState);
+  showToast(`Upkeep −${dailyUpkeep} fish · Stations ~+${stationed} · Balance ${gameState.fish} fish`);
 });
 
 let lastFishCount = -1;
+const wide = window.matchMedia('(min-width: 960px) and (min-height: 600px)');
+const desks = document.querySelectorAll<HTMLElement>('.guild-desk');
+
+function canUseDesk(): boolean {
+  return document.body.classList.contains('in-town') && !pauseOverlay && !acceptedJob &&
+    !overlayLayer.querySelector(':scope > :not(#status-bar, #bottom-bar, .hidden, .toast)');
+}
+
+function refreshDesk(): void {
+  if (!gameState || !wide.matches || !document.body.classList.contains('in-town')) return;
+  renderGuildDesk(gameState, guildWishBanner);
+}
+
+function syncDeskInput(): void {
+  const blocked = !canUseDesk();
+  for (const desk of desks) desk.inert = blocked;
+  document.body.classList.toggle('desk-blocked', blocked);
+}
+
+wide.addEventListener('change', () => {
+  if (!wide.matches) document.body.appendChild(guildWishBanner);
+  refreshDesk();
+});
+new MutationObserver(() => {
+  syncDeskInput();
+  if (canUseDesk()) refreshDesk();
+}).observe(overlayLayer, { childList: true });
+
+for (const desk of desks) {
+  desk.addEventListener('click', (event) => {
+    if (!canUseDesk() || !gameState) return;
+    const btn = (event.target as HTMLElement).closest('button');
+    if (!btn || btn.closest('#guild-wish')) return;
+    if (btn.dataset.jobId) {
+      const job = openOffers(gameState).find(j => j.id === btn.dataset.jobId);
+      if (job) eventBus.emit('job-accept', { job });
+    } else if (btn.dataset.desk === 'end') guildEndDayBtn.click();
+    else bottomBar.querySelector<HTMLButtonElement>(`[data-scene="${btn.dataset.desk}"]`)?.click();
+  });
+}
+
 function updateStatusBar(): void {
   if (!gameState) return;
+  refreshDesk();
   const prevFish = lastFishCount;
   lastFishCount = gameState.fish;
   statusFish.textContent = `${gameState.fish} Fish`;
@@ -553,12 +593,22 @@ function switchScene(target: string, data?: object): void {
       }
     }
   }
-  // Clean up any orphaned scene overlays (tutorials, pause screens) but
-  // SPARE the day-transition overlay so the End Day flow can show it.
-  document.querySelectorAll('[style*="z-index: 9999"], [style*="z-index:9999"]').forEach((el) => {
-    if (!el.classList.contains('day-transition-overlay')) el.remove();
-  });
+  // Other overlays (e.g. chapter events at dawn) may span a scene change.
+  document.querySelectorAll('.scene-tutorial').forEach(el => el.remove());
+  if (MINIGAME_SCENE_KEYS.has(target)) overlayLayer.querySelectorAll('.toast').forEach(el => el.remove());
+  const inTown = target === 'GuildhallScene' || target === 'TownMapScene';
+  document.body.classList.toggle('in-town', inTown);
+  document.body.classList.toggle('at-home', target === 'GuildhallScene');
+  document.body.classList.toggle('on-job', MINIGAME_SCENE_KEYS.has(target));
+  if (target !== 'TownMapScene') acceptedJob = null;
+  if (target === 'TitleScene') {
+    guildWishBanner.style.display = 'none';
+    guildEndDayBtn.style.display = 'none';
+  }
+  document.querySelector('.first-job')?.remove();
   game.scene.start(target, data);
+  syncDeskInput();
+  refreshDesk();
   // Consistent fade-in on every scene transition. Per the philosophy
   // docs: beauty is "the felt recognition that parts belong together"
   // — a unified transition rhythm across every scene change makes the
@@ -626,10 +676,6 @@ eventBus.on('show-ui', () => {
 
 eventBus.on('set-active-tab', setActiveTab);
 
-eventBus.on('close-town-overlay', () => {
-  overlayLayer.querySelectorAll('.town-overlay').forEach((el) => el.remove());
-});
-
 eventBus.on('show-furniture-shop', () => {
   showFurnitureShop();
 });
@@ -641,7 +687,10 @@ eventBus.on('fish-changed', () => {
 // Bottom bar navigation
 bottomBar.addEventListener('click', (e) => {
   const btn = (e.target as HTMLElement).closest('.nav-btn') as HTMLElement;
-  if (!btn || !gameState) return;
+  if (!btn || !gameState || acceptedJob) return;
+  if (overlayLayer.querySelector('.result-overlay, .conversation-overlay, .assign-overlay:not(.job-picker)')) return;
+  acceptedJob = null;
+  document.querySelector('.first-job')?.remove();
   playSfx('tap', 0.3);
   haptic.tap();
 
@@ -666,6 +715,10 @@ bottomBar.addEventListener('click', (e) => {
     case 'town':
       switchScene('TownMapScene');
       break;
+    case 'jobs':
+      switchScene('TownMapScene');
+      eventBus.emit('show-town-overlay');
+      break;
     case 'cats':
       showCatPanel();
       break;
@@ -681,7 +734,11 @@ const sessionFlow = initSessionFlow({
   setGameState: (save) => { gameState = save; },
   switchScene: navigate,
   playIntroStory: (catName, gender, onComplete) => showIntroStory(catName, gender, onComplete, { playSfx }),
-  showTutorial,
+  showTutorial: () => {
+    if (!gameState || !game.scene.isActive('GuildhallScene') || !canUseDesk()) return;
+    const request = commission(gameState);
+    if (request) showTutorial(() => eventBus.emit('job-accept', { job: request.job }));
+  },
   showGuildReport,
   showToast,
   updateStatusBar,
@@ -691,9 +748,7 @@ const sessionFlow = initSessionFlow({
   },
   clearTransientState: () => {
     acceptedJob = null;
-    catsWorkedToday.clear();
-    jobsCompletedToday.clear();
-    cachedDailyJobs = null;
+    activeApproach = undefined;
   },
   getOfflineStationedEarnings: calculateOfflineStationedEarnings,
   getDailyUpkeep: calculateDailyUpkeep,
@@ -760,7 +815,12 @@ initJobFlow({
   saveGame,
   showToast,
   switchScene,
-  refreshTownOverlay: () => eventBus.emit('show-town-overlay'),
+  refreshTownOverlay: () => {
+    // Closing the picker ends the directed trip. Restore a free-roaming
+    // square, including its strays and merchant, behind the board.
+    switchScene('TownMapScene');
+    eventBus.emit('show-town-overlay');
+  },
   pauseDayTimer,
   switchToFightMusic,
   switchToPuzzleMusic,
@@ -771,7 +831,7 @@ initJobFlow({
   addJournalEntry,
   onAfterResult: () => checkAndShowConversation(),
   onSpecializationChosen: () => checkAndShowConversation(),
-  catsWorkedToday,
+  onStart: (game) => { activeApproach = game; },
 });
 
 // Room unlock
@@ -798,7 +858,7 @@ eventBus.on('unlock-room', (roomId: string) => {
 eventBus.on('recruit-cat', (breedId: string) => {
   if (!gameState) return;
   const breed = getBreed(breedId);
-  if (!breed) return;
+  if (!breed || gameState.cats.some(cat => cat.breed === breedId)) return;
 
   const repMod = getReputationRecruitModifier(gameState.reputationScore);
   const adjustedCost = Math.floor(breed.recruitCost * repMod);
@@ -815,20 +875,19 @@ function showRecruitNamePrompt(breedId: string, breedName: string, cost: number)
 
   const prompt = document.createElement('div');
   prompt.className = 'name-prompt-overlay';
-  const color = BREED_COLORS[breedId] ?? '#8b7355';
   const spriteExists = (ALL_BREED_IDS as readonly string[]).includes(breedId);
   const avatarHtml = spriteExists
-    ? `<img src="assets/sprites/${breedId}/south.png" style="width:64px;height:64px;image-rendering:pixelated;border-radius:50%;background:${color};border:2px solid #6b5b3e;margin-bottom:16px" />`
-    : `<div style="width:60px;height:60px;border-radius:50%;background:${color};border:2px solid #6b5b3e;margin-bottom:16px"></div>`;
+    ? `<img src="assets/sprites/portraits/${breedId}_neutral.png" alt="" style="width:136px;max-height:28vh;object-fit:cover;border-radius:50% 50% 6px 6px;border:2px solid #987140;margin-bottom:16px" />`
+    : '';
   prompt.innerHTML = `
     ${avatarHtml}
     <h2>A ${breedName} appears</h2>
-    <p>A stray ${breedName} wants to join the guild. What will you call them?</p>
-    <div style="color:#8b7355;font-size:11px;margin-bottom:8px">Cost: ${cost} fish (you have ${gameState?.fish ?? 0})</div>
+    <p>${esc(getBreed(breedId)?.description ?? '')}</p>
+    <div style="color:#ecc380;font-size:14px;margin-bottom:8px">Cost: ${cost} fish (you have ${gameState?.fish ?? 0})</div>
     <input type="text" class="recruit-name-input" placeholder="${breedName}" maxlength="20" autocomplete="off" />
     <div style="display:flex;gap:8px;margin-top:8px;justify-content:center">
-      <button class="recruit-name-submit" style="flex:1">Welcome (${cost} fish)</button>
-      <button class="recruit-deny" style="flex:1;background:#2a2520;border:1px solid #3a3530;color:#6b5b3e">Turn away</button>
+      <button class="recruit-name-submit" ${(gameState?.fish ?? 0) < cost ? 'disabled' : ''} style="flex:1">Welcome (${cost} fish)</button>
+      <button class="recruit-deny" style="flex:1;background:#2a2520;border:1px solid #3a3530;color:#f6cd98">Maybe later</button>
     </div>
   `;
   overlayLayer.appendChild(prompt);
@@ -842,7 +901,7 @@ function showRecruitNamePrompt(breedId: string, breedName: string, cost: number)
 
   deny.addEventListener('click', () => {
     prompt.remove();
-    showToast(`The stray ${breedName} wanders off...`);
+    showToast(`The ${breedName} will be around the square.`);
   });
 
   const doSubmit = () => {
@@ -855,7 +914,7 @@ function showRecruitNamePrompt(breedId: string, breedName: string, cost: number)
 
     const cat = createCat(breedId, name);
     gameState!.cats.push(cat);
-    saveGame(gameState!);
+    updateStatusBar();
 
     playSfx('recruit');
     trackEvent('cat_recruited', { breed: breedId, totalCats: gameState!.cats.length });
@@ -982,139 +1041,13 @@ eventBus.on('show-town-overlay', () => {
   const closeBtn = document.createElement('button');
   closeBtn.className = 'panel-close';
   closeBtn.textContent = '\u00D7';
+  closeBtn.setAttribute('aria-label', 'Close job board');
   closeBtn.addEventListener('click', () => overlay.remove());
-  overlay.appendChild(closeBtn);
 
-  // Cache daily jobs per day, filter out completed ones
-  if (!cachedDailyJobs || cachedJobDay !== gameState.day) {
-    cachedDailyJobs = generateDailyJobs(gameState);
-    cachedJobDay = gameState.day;
-  }
-  const dailyJobs = cachedDailyJobs.filter((j) => !jobsCompletedToday.has(j.id));
 
-  const plagueActive = gameState.flags.ratPlagueStarted && !gameState.flags.ratPlagueResolved;
-  const winterActive = !!gameState.flags.longWinterStarted && !gameState.flags.longWinterResolved;
-  const winterDay = winterActive ? getLongWinterDay(gameState) : 0;
-  const restDayActive = isRestDay(gameState);
+  const dailyJobs = openOffers(gameState);
 
-  // Calculate daily budget summary
-  const catUpkeep = gameState.cats.reduce((sum, c) => sum + 2 + Math.max(0, c.level - 1), 0);
-  const roomUpkeep = gameState.rooms.filter(r => r.unlocked).length;
-  const chapterCost = Math.max(0, gameState.chapter - 1) * 2;
-  const totalUpkeep = calculateDailyUpkeep(gameState);
-  const stationedIncome = calculateStationedDailyIncome(gameState);
-  const netDaily = stationedIncome - totalUpkeep;
-  const netColor = netDaily >= 0 ? '#4a8a4a' : '#cc6666';
-  const focusHtml = getGuildFocusLines(gameState).map((line) =>
-    `<div style="font-size:10px;color:${line.color};margin-top:4px">${esc(line.text)}</div>`
-  ).join('');
-
-  let html = `
-    <div class="town-header">
-      <div class="town-title">Town Square</div>
-      <div class="town-day">Day ${gameState.day}</div>
-    </div>
-    <div style="display:flex;justify-content:space-between;padding:4px 12px;font-size:10px;font-family:Georgia,serif;color:#6b5b3e;background:rgba(42,37,32,0.4);margin:0 12px 8px;border-radius:4px">
-      <span>Upkeep: -${totalUpkeep}/day</span>
-      <span>Stationed: +${stationedIncome}/day</span>
-      <span style="color:${netColor};font-weight:bold">Net: ${netDaily >= 0 ? '+' : ''}${netDaily}/day</span>
-    </div>
-    ${focusHtml ? `<div style="padding:8px 12px;margin:0 12px 8px;border-radius:4px;background:rgba(24,22,19,0.55);border:1px solid #3a3530">
-      <div style="color:#c4956a;font-size:11px;font-family:Georgia,serif">Guild Focus</div>
-      ${focusHtml}
-    </div>` : ''}
-    ${(() => {
-      const rep = gameState.reputationScore;
-      if (rep >= 30) return '<div style="padding:2px 12px;font-size:10px;color:#4a8a4a;text-align:center;font-family:Georgia,serif;font-style:italic">The townsfolk smile as the guild passes. Children wave from doorways.</div>';
-      if (rep >= 10) return '<div style="padding:2px 12px;font-size:10px;color:#6b8ea6;text-align:center;font-family:Georgia,serif;font-style:italic">The town respects your guild. Merchants nod in greeting.</div>';
-      if (rep > -10) return '';
-      if (rep > -30) return '<div style="padding:2px 12px;font-size:10px;color:#8a6a4a;text-align:center;font-family:Georgia,serif;font-style:italic">People eye the guild warily. Some whisper behind closed shutters.</div>';
-      return '<div style="padding:2px 12px;font-size:10px;color:#8a4a4a;text-align:center;font-family:Georgia,serif;font-style:italic">Doors lock as the guild approaches. The town fears what you have become.</div>';
-    })()}
-    ${plagueActive ? (() => {
-      const progress = Math.min(5, numFlag("plaguePestDone"));
-      const plagueDays = gameState.day - (numFlag("plagueDayStarted") || gameState.day);
-      return `<div style="background:#4a2020;color:#cc6666;padding:10px 12px;margin:0 12px 8px;border-radius:4px;font-size:12px;text-align:center;font-family:Georgia,serif;border:1px solid #6a3030">
-        <strong>\u{1F400} THE RAT PLAGUE — Day ${plagueDays + 1}</strong><br>
-        <div style="margin:6px 0;font-size:11px">Rat nests cleared: ${progress}/5</div>
-        <div style="background:#2a1010;border-radius:3px;height:8px;margin:4px 0;overflow:hidden">
-          <div style="background:#cc6666;height:100%;width:${progress * 20}%;transition:width 0.3s"></div>
-        </div>
-        <div style="font-size:10px;color:#aa5555;margin-top:4px">Each day the plague persists, upkeep rises and cats may fall ill.</div>
-      </div>`;
-    })() : ''}
-    ${winterActive ? `<div style="background:#1f2a3a;color:#a8c0d8;padding:10px 12px;margin:0 12px 8px;border-radius:4px;font-size:12px;text-align:center;font-family:Georgia,serif;border:1px solid #2f4258">
-      <strong>\u2744 THE LONG WINTER — Day ${winterDay}/5</strong><br>
-      <div style="margin:6px 0;font-size:11px">The town is shut down. The job board is closed until the storm passes.</div>
-      <div style="background:#0e1620;border-radius:3px;height:8px;margin:4px 0;overflow:hidden">
-        <div style="background:#a8c0d8;height:100%;width:${winterDay * 20}%;transition:width 0.3s"></div>
-      </div>
-      <div style="font-size:10px;color:#7d96b3;margin-top:4px">Upkeep is doubled. Cats are tested. The guild has only itself.</div>
-    </div>` : ''}
-    ${restDayActive ? `<div style="background:#2a2438;color:#bfa8d8;padding:10px 12px;margin:0 12px 8px;border-radius:4px;font-size:12px;text-align:center;font-family:Georgia,serif;border:1px solid #4a3f5f">
-      <strong>\u{1F54A} A DAY OF REST</strong><br>
-      <div style="margin:6px 0;font-size:11px">The cats observe quiet hours. The job board is closed today.</div>
-      <div style="font-size:10px;color:#9d8bb3;margin-top:4px;font-style:italic">Open the menu to visit the Day of Rest archive while the guild sleeps.</div>
-    </div>` : ''}
-    <div class="town-section-divider"></div>
-    <div class="town-section-title">Job Board</div>
-    ${gameState.totalJobsCompleted < 3 ? '<div style="padding:0 12px 8px;font-size:11px;color:#6b5b3e;font-family:Georgia,serif">Accept a job and assign a cat from the guild to complete it. Solve puzzles to earn fish.</div>' : ''}
-    ${(() => {
-      const festival = getCurrentFestival(gameState.day);
-      return festival ? `<div style="background:#3a3520;color:#dda055;padding:8px 12px;margin:0 0 8px;border-radius:4px;font-size:12px;text-align:center;font-family:Georgia,serif;border:1px solid #6b5b3e">\u{1F389} <strong>${festival.name}</strong><br>${festival.bonus}</div>` : '';
-    })()}
-  `;
-
-  // Job cards
-  const jobArtMap: Record<string, string> = {
-    mill: 'mill', granary: 'mill', bakery: 'mill', tavern: 'tavern',
-    cathedral: 'cathedral', warehouse: 'ship', ship: 'ship', docks: 'docks', castle: 'castle',
-    market: 'market', garden: 'monastery', monastery: 'monastery', tower: 'monastery',
-    manor: 'castle', night: 'night',
-  };
-
-  if (winterActive) {
-    html += `<div style="padding:24px 12px;text-align:center;font-family:Georgia,serif;color:#7d96b3;font-style:italic">
-      The job board is empty. The storm has the town in its grip.<br>
-      Wait it out. End the day to advance the winter.
-    </div>`;
-  } else if (restDayActive) {
-    html += `<div style="padding:24px 12px;text-align:center;font-family:Georgia,serif;color:#9d8bb3;font-style:italic">
-      The job board is empty. Even the millers and the dockhands are at home today.<br>
-      Rest. End the day when you are ready.
-    </div>`;
-  }
-
-  if (!winterActive && !restDayActive) dailyJobs.forEach((job) => {
-    const diffClass = `diff-${job.difficulty}`;
-    const categoryIcons: Record<string, string> = {
-      pest_control: '\u{1F400}', courier: '\u{1F4DC}', guard: '\u{1F6E1}', sacred: '\u{1F54A}', detection: '\u{1F50D}', shadow: '\u{1F5E1}',
-    };
-    const catIcon = categoryIcons[job.category] ?? '\u{1F43E}';
-    const artFile = jobArtMap[job.puzzleSkin] ?? '';
-    const artImg = artFile ? `<img src="assets/sprites/jobs/${artFile}.png" style="width:48px;height:48px;image-rendering:pixelated;border-radius:4px;margin-right:8px;flex-shrink:0" />` : '';
-    const isContested = job.contested;
-    html += `
-      <div class="town-job-card" style="display:flex;gap:8px;align-items:center;${isContested ? 'border-left:3px solid #cc6666' : ''}">
-        ${artImg}
-        <div style="flex:1">
-        <div class="town-job-top">
-          <span class="town-job-icon">${catIcon}</span>
-          <span class="town-job-name">${job.name}</span>
-          ${isContested ? '<span style="font-size:9px;color:#cc6666;margin-left:4px">\u2694 CONTESTED</span>' : ''}
-          ${plagueActive && job.category === 'pest_control' ? '<span style="font-size:9px;color:#cc8844;margin-left:4px">\u{1F400} PLAGUE</span>' : ''}
-          <span class="town-job-diff ${diffClass}">${job.difficulty}</span>
-        </div>
-        <div class="town-job-desc">${getJobFlavor(job.id, job.category, gameState!.day) || job.description}</div>
-        <div class="town-job-bottom">
-          <span class="town-job-reward">${job.baseReward}-${job.maxReward}+ Fish</span>
-          <span class="town-job-stats">${job.keyStats.join(', ')}</span>
-          <button class="town-job-accept" data-job-id="${job.id}">Accept</button>
-        </div>
-        </div>
-      </div>
-    `;
-  });
+  let html = jobBoardHtml(gameState);
 
   // Stationed cats
   if (gameState.stationedCats.length > 0) {
@@ -1144,6 +1077,7 @@ eventBus.on('show-town-overlay', () => {
             <div class="town-stationed-name">${esc(cat.name)} — ${job.name}</div>
             <div class="town-stationed-detail">~${dailyEarn} fish/day | ${daysWorked} day${daysWorked !== 1 ? 's' : ''} worked</div>
           </div>
+          <button class="recall-btn" data-cat-id="${esc(cat.id)}">Recall</button>
         </div>
       `;
     }
@@ -1163,11 +1097,10 @@ eventBus.on('show-town-overlay', () => {
   html += `<div style="display:flex;flex-wrap:wrap;gap:6px">`;
   for (const cat of gameState.cats) {
     const stationed = isCatStationed(gameState, cat.id);
-    const worked = catsWorkedToday.has(cat.id);
+    const worked = workday(gameState!).worked.includes(cat.id);
     const available = !stationed && !worked;
     const statusColor = available ? '#4a8a4a' : stationed ? '#6b8ea6' : '#8a6a4a';
     const statusText = stationed ? 'stationed' : worked ? 'worked' : 'available';
-    const breedName = BREED_NAMES[cat.breed] ?? cat.breed;
     const canRest = available && cat.mood !== 'happy';
     html += `<div style="background:rgba(42,37,32,0.6);padding:4px 8px;border-radius:4px;font-size:11px;font-family:Georgia,serif;border-left:3px solid ${statusColor};display:flex;align-items:center;gap:6px">
       <span style="color:#c4956a">${esc(cat.name)}</span>
@@ -1178,13 +1111,10 @@ eventBus.on('show-town-overlay', () => {
   html += `</div></div>`;
 
   // Daily costs summary (must match advanceDay calculation)
-  const unlockedRoomCount = gameState.rooms.filter((r) => r.unlocked).length;
-  const chapterUpkeep = Math.max(0, gameState.chapter - 1) * 2;
-  const catFoodDisplay = gameState.cats.reduce((sum, c) => sum + 2 + Math.max(0, c.level - 1), 0);
-  const dailyCost = catFoodDisplay + unlockedRoomCount + chapterUpkeep;
+  const dailyCost = gameState.flags.feastTonight ? 0 : calculateDailyUpkeep(gameState);
   const canAffordUpkeep = gameState.fish >= dailyCost;
   html += `<div style="padding:4px 12px 8px;font-size:11px;color:${canAffordUpkeep ? '#8b7355' : '#cc6666'};font-family:Georgia,serif">
-    Daily upkeep: ${dailyCost} fish (cats: ${catFoodDisplay} + rooms: ${unlockedRoomCount}${chapterUpkeep > 0 ? ` + guild: ${chapterUpkeep}` : ''}) | Fish: ${gameState.fish}
+    ${gameState.flags.feastTonight ? 'The town pays tonight’s upkeep' : 'Upkeep −' + dailyCost + ' fish'} · Stations ~+${calculateStationedDailyIncome(gameState)} · Balance ${gameState.fish}
     ${!canAffordUpkeep ? '<br><strong>Warning: Cannot afford upkeep! A cat may leave the guild.</strong>' : ''}
   </div>`;
 
@@ -1207,6 +1137,7 @@ eventBus.on('show-town-overlay', () => {
   `;
 
   overlay.innerHTML = html;
+  overlay.prepend(closeBtn);
   overlayLayer.appendChild(overlay);
 
   // Merchant sound now plays when the player clicks the merchant
@@ -1218,20 +1149,27 @@ eventBus.on('show-town-overlay', () => {
       const jobId = btn.getAttribute('data-job-id')!;
       const job = dailyJobs.find((j) => j.id === jobId);
       if (job) {
-        // Don't remove town overlay — layer assign overlay on top
         eventBus.emit('job-accept', { job });
       }
     });
   });
 
-  // Wire up recruit buttons
+  overlay.querySelectorAll<HTMLButtonElement>('.recall-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      if (!gameState) return;
+      gameState.stationedCats = gameState.stationedCats.filter(s => s.catId !== btn.dataset.catId);
+      saveGame(gameState);
+      eventBus.emit('show-town-overlay');
+    });
+  });
+
   // Wire up rest buttons
   overlay.querySelectorAll('.rest-cat-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       const catId = btn.getAttribute('data-cat-id')!;
       const cat = gameState!.cats.find((c) => c.id === catId);
       if (!cat) return;
-      catsWorkedToday.add(cat.id); // Uses the cat for the day
+      workday(gameState!).worked.push(cat.id); // Uses the cat for the day
       // Boost mood by 2 tiers
       if (cat.mood === 'unhappy') cat.mood = 'content';
       else if (cat.mood === 'tired') cat.mood = 'happy';
@@ -1239,44 +1177,6 @@ eventBus.on('show-town-overlay', () => {
       playSfx('purr');
       showToast(`${esc(cat.name)} spent the day resting. Mood: ${cat.mood}`);
       saveGame(gameState!);
-      overlay.remove();
-      eventBus.emit('show-town-overlay');
-    });
-  });
-
-  // Wire up merchant buy buttons
-  overlay.querySelectorAll('.merchant-buy:not(.disabled)').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const itemId = btn.getAttribute('data-merchant-id')!;
-      const costs: Record<string, number> = { elixir: 25, fishbone: 15, scroll: 30, blessing: 40 };
-      const cost = costs[itemId] ?? 20;
-      if (!spendFish(gameState!, cost)) return;
-      playSfx('fish_earn');
-
-      if (itemId === 'elixir') {
-        for (const cat of gameState!.cats) {
-          if (cat.mood === 'unhappy') cat.mood = 'tired';
-          else if (cat.mood === 'tired') cat.mood = 'content';
-          else if (cat.mood === 'content') cat.mood = 'happy';
-        }
-        showToast('All cats feel refreshed!');
-      } else if (itemId === 'fishbone') {
-        // Store bonus flag — next job reward gets +20%
-        gameState!.flags.luckyFishbone = true;
-        showToast('Lucky Fishbone acquired! Next job pays +20%.');
-      } else if (itemId === 'scroll') {
-        const cat = gameState!.cats[Math.floor(Math.random() * gameState!.cats.length)];
-        const stats = ['hunting', 'stealth', 'intelligence', 'endurance', 'charm', 'senses'] as const;
-        const stat = stats[Math.floor(Math.random() * stats.length)];
-        cat.stats[stat] = Math.min(10, cat.stats[stat] + 1);
-        showToast(`${esc(cat.name)}'s ${stat} increased to ${cat.stats[stat]}!`);
-      } else if (itemId === 'blessing') {
-        gameState!.flags.saintBlessing = true;
-        showToast('Saint\'s Blessing protects the guild from the next mood drop.');
-      }
-
-      saveGame(gameState!);
-      updateStatusBar();
       overlay.remove();
       eventBus.emit('show-town-overlay');
     });
@@ -1392,64 +1292,30 @@ let acceptedJob: JobDef | null = null;
 export function getAcceptedJob(): JobDef | null { return acceptedJob; }
 
 eventBus.on('job-accept', ({ job }: { job: JobDef }) => {
+  if (!gameState || !readyCats(gameState).length || acceptedJob || !openOffers(gameState).some(j => j.id === job.id)) return;
   playSfx('job_accept');
-  if (!gameState) return;
-
-  // Store the accepted job and close the overlay — player must go to a location to start it
+  overlayLayer.querySelectorAll('.town-overlay').forEach(el => el.remove());
   acceptedJob = job;
-  overlayLayer.querySelectorAll('.town-overlay').forEach((el) => el.remove());
-  showToast(`Accepted: ${job.name}. Go to a location in town to start the job.`);
+  // A fresh walk cancels any outstanding town interaction. The cat still
+  // travels to the actual door; no second search through the map is needed.
+  switchScene('TownMapScene');
 });
 
-// When player enters any building with an accepted job, start the assignment
-eventBus.on('start-accepted-job', () => {
-  if (!acceptedJob || !gameState) return;
-  const job = acceptedJob;
-  acceptedJob = null;
-  showAssignOverlay(job);
-});
-
-// Generic building-entry router (added 2026-04-08): if the player has
-// an accepted job, fall through to start-accepted-job semantics so the
-// existing job flow works. Otherwise open the BuildingInteriorScene
-// with the building id so the player can step inside and read the
-// flavor text. Per user feedback in todo/claude-todo.md: "make each
-// building on the map a place the player can enter to view a new
-// scene that is inside that building."
 eventBus.on('enter-building', (buildingId: string) => {
-  // Per playtest (2026-04-18): "limit the buildings jobs can be
-  // fulfilled at. All jobs should be building locked." Match the
-  // accepted job's puzzleSkin to the entered building. If mismatch,
-  // show the building interior instead.
   if (acceptedJob && gameState) {
-    // Map puzzleSkin to building ID. Most match directly; a few need
-    // aliases (granary→mill, bakery→mill, ship→docks, estate→castle).
-    const skinToBuilding: Record<string, string> = {
-      mill: 'mill', granary: 'mill', bakery: 'mill',
-      cathedral: 'cathedral', chapel: 'cathedral',
-      docks: 'docks', ship: 'docks', harbor: 'docks',
-      tavern: 'tavern',
-      castle: 'castle', estate: 'castle', treasury: 'castle', gate: 'castle',
-      market: 'market', town: 'market', herbalist: 'market', caravan: 'market',
-      monastery: 'monastery',
-    };
-    const jobBuilding = skinToBuilding[acceptedJob.puzzleSkin ?? ''] ?? 'market';
-    if (buildingId === jobBuilding || buildingId === 'market') {
-      // Match (or market is the generic fallback)
-      const job = acceptedJob;
-      acceptedJob = null;
-      showAssignOverlay(job);
-      return;
-    }
-    // Wrong building — show a hint
-    showToast(`This job needs to be done at the ${jobBuilding}. Head there to start.`);
+    const job = acceptedJob;
+    if (buildingId !== destination(job).toLowerCase()) return;
+    acceptedJob = null;
+    const cats = readyCats(gameState);
+    if (cats.length === 1) showChoiceOverlay(job, gameState.cats.indexOf(cats[0]));
+    else showAssignOverlay(job);
+    return;
   }
   switchScene('BuildingInteriorScene', { buildingId });
 });
 
-
 // Puzzle complete
-eventBus.on('puzzle-complete', ({ puzzleId, moves, minMoves, stars, jobId, catId, bonusFish }: any) => {
+eventBus.on('puzzle-complete', ({ puzzleId, moves, minMoves, stars, jobId, catId, bonusFish, huntScore, misses }: any) => {
   // Day of Rest practice run — short-circuit BEFORE resumeDayTimer so we
   // don't accidentally start the campaign clock when the player was just
   // poking at memories. The day timer was paused at launch and stays
@@ -1471,10 +1337,9 @@ eventBus.on('puzzle-complete', ({ puzzleId, moves, minMoves, stars, jobId, catId
     }
     endPracticeRun();
     void puzzleId; void moves; void minMoves; void bonusFish;
-    const job = getJob(jobId);
     showPracticeResultOverlay({
       stars,
-      jobName: job?.name,
+      ...takePracticeResult(stars),
       outcome: 'win',
       onContinue: () => {
         if (wasTitleDemoMode) {
@@ -1497,6 +1362,7 @@ eventBus.on('puzzle-complete', ({ puzzleId, moves, minMoves, stars, jobId, catId
           }, 600);
           return;
         }
+        if (gameState && !isRestDay(gameState)) resumeDayTimer();
         switchScene('GuildhallScene');
         setTimeout(() => showDayOfRestPanel(), 400);
       },
@@ -1518,15 +1384,21 @@ eventBus.on('puzzle-complete', ({ puzzleId, moves, minMoves, stars, jobId, catId
     return;
   }
 
-  const job = getJob(jobId);
-  const cat = gameState.cats.find((c) => c.id === catId);
-  if (!job || !cat) {
+  const job = openOffers(gameState).find(j => j.id === jobId);
+  const cat = readyCats(gameState).find(c => c.id === catId);
+  const approach = activeApproach;
+  activeApproach = undefined;
+  if (!job || !cat || !approach) {
     switchScene('GuildhallScene');
     return;
   }
 
   let baseReward = calculateReward(job.baseReward, job.maxReward, stars);
   const rewardHighlights: string[] = [];
+  if (huntScore != null) rewardHighlights.push(`${huntScore} points · ${misses} missed`);
+  if (bonusFish) rewardHighlights.push(`Minigame bonus +${bonusFish} fish`);
+  const skillFish = fitBonus(job, cat);
+  if (skillFish) rewardHighlights.push(`Skill match +${skillFish} fish`);
 
   // Lucky Fishbone bonus
   if (gameState.flags.luckyFishbone) {
@@ -1537,7 +1409,7 @@ eventBus.on('puzzle-complete', ({ puzzleId, moves, minMoves, stars, jobId, catId
   }
 
   // Festival bonus
-  const festival = getCurrentFestival(gameState.day);
+  const festival = getCurrentFestival(gameState.day, gameState);
   if (festival && (festival.category === 'all' || festival.category === job.category)) {
     baseReward = Math.floor(baseReward * festival.multiplier);
     rewardHighlights.push(`${festival.name} boosted this payout.`);
@@ -1563,15 +1435,12 @@ eventBus.on('puzzle-complete', ({ puzzleId, moves, minMoves, stars, jobId, catId
   }
 
   // Job combo multiplier
-  const comboMult = getComboMultiplier(cat.id, job.category, gameState.day);
+  const comboMult = getComboMultiplier(cat, job.category, gameState.day);
+  const comboCount = updateCombo(cat, job.category, gameState.day);
   if (comboMult > 1) {
     baseReward = Math.floor(baseReward * comboMult);
-    rewardHighlights.push(`${cat.name} extended a ${job.category} streak to x${comboMult.toFixed(2)} reward.`);
-  }
-  const comboCount = updateCombo(cat.id, job.category, gameState.day);
-  if (comboCount >= 3) {
-    showToast(`${esc(cat.name)} is on a ${comboCount}-day ${job.category} streak! x${(1 + Math.min(comboCount, 5) * 0.05).toFixed(2)} reward`);
-    playSfx('purr');
+    rewardHighlights.push(`${comboCount} days of ${job.category.replace('_', ' ')} · ×${comboMult.toFixed(2)} pay`);
+    if (comboCount >= 3) playSfx('purr');
   }
 
   // Bond teamwork bonus — interlocking systems per the Great Guild Management
@@ -1581,7 +1450,7 @@ eventBus.on('puzzle-complete', ({ puzzleId, moves, minMoves, stars, jobId, catId
   // relationships pays off in fish, not just flavor.
   let teamworkBonus = 0;
   let teamworkPartner: string | null = null;
-  for (const otherCatId of catsWorkedToday) {
+  for (const otherCatId of workday(gameState).worked) {
     if (otherCatId === cat.id) continue;
     const other = gameState.cats.find((c) => c.id === otherCatId);
     if (!other) continue;
@@ -1609,7 +1478,7 @@ eventBus.on('puzzle-complete', ({ puzzleId, moves, minMoves, stars, jobId, catId
     }
   }
 
-  const reward = baseReward + (bonusFish ?? 0);
+  const reward = baseReward + skillFish + (bonusFish ?? 0);
   earnFish(gameState, reward);
   playSfx('purr');
   playSfx('fish_earn', 0.3);
@@ -1617,11 +1486,6 @@ eventBus.on('puzzle-complete', ({ puzzleId, moves, minMoves, stars, jobId, catId
   applyReputationShift(gameState, job);
   if (!gameState.completedJobs.includes(job.id)) {
     gameState.completedJobs.push(job.id);
-  }
-
-  // Track plague pest control completions separately (counts every completion, not just unique)
-  if (gameState.flags.ratPlagueStarted && !gameState.flags.ratPlagueResolved && job.category === 'pest_control') {
-    gameState.flags.plaguePestDone = (Number(gameState.flags.plaguePestDone ?? 0)) + 1;
   }
 
   // Record puzzle stars
@@ -1669,9 +1533,12 @@ eventBus.on('puzzle-complete', ({ puzzleId, moves, minMoves, stars, jobId, catId
     }
   }
 
-  // Mark cat as worked today, job as completed today
-  catsWorkedToday.add(cat.id);
-  jobsCompletedToday.add(job.id);
+  const result = recordSuccess(gameState, job, cat, approach, stars);
+  if (result.sealed) {
+    playSfx('sparkle', 0.55);
+    addJournalEntry(gameState, `${cat.name} earned a guild seal for ${job.name}.${result.feast ? ' The town is hosting a feast tonight!' : ''}`, 'event');
+  }
+  updateStatusBar();
 
   // Track jobs during Inquisition investigation
   if (gameState.flags.inquisitionStarted && !gameState.flags.inquisitionResolved) {
@@ -1684,10 +1551,7 @@ eventBus.on('puzzle-complete', ({ puzzleId, moves, minMoves, stars, jobId, catId
     }
   }
 
-  // Check plague resolution immediately after pest control jobs
-  if (job.category === 'pest_control') {
-    checkRatPlagueResolution(gameState);
-  }
+  checkRatPlagueResolution(gameState);
 
   // NPC hidden-value glimpses (story-audit-council.md item 2) — let
   // townspeople recognize the wildcat's worth before the institution does.
@@ -1708,6 +1572,7 @@ eventBus.on('puzzle-complete', ({ puzzleId, moves, minMoves, stars, jobId, catId
     xp,
     leveled,
     highlights: rewardHighlights,
+    approach, leveledStat, ...result,
   });
 });
 
@@ -1733,7 +1598,6 @@ eventBus.on('puzzle-quit', ({ jobId, catId }: any = {}) => {
     }
     endPracticeRun();
     void catId;
-    const job = getJob(jobId);
     // Quits skip the star rating and go straight back to the menu via
     // the practice result overlay (so the player still gets a "click
     // to leave" beat instead of a silent jump). Per user feedback
@@ -1741,7 +1605,7 @@ eventBus.on('puzzle-quit', ({ jobId, catId }: any = {}) => {
     // return to the catalogue.
     showPracticeResultOverlay({
       stars: 0,
-      jobName: job?.name,
+      ...takePracticeResult(0),
       outcome: 'quit',
       onContinue: () => {
         if (wasTitleDemoMode) {
@@ -1760,6 +1624,7 @@ eventBus.on('puzzle-quit', ({ jobId, catId }: any = {}) => {
           }, 600);
           return;
         }
+        if (gameState && !isRestDay(gameState)) resumeDayTimer();
         switchScene('GuildhallScene');
         setTimeout(() => showDayOfRestPanel(), 400);
       },
@@ -1780,20 +1645,28 @@ eventBus.on('puzzle-quit', ({ jobId, catId }: any = {}) => {
     return;
   }
 
-  const cat = gameState.cats.find((c) => c.id === catId);
-  const job = getJob(jobId);
-
-  // Failure penalty: cat is used for the day, mood drops, lose some fish, job removed from board
-  if (jobId) jobsCompletedToday.add(jobId);
-  if (cat) {
-    catsWorkedToday.add(cat.id);
-    if (cat.mood === 'happy') cat.mood = 'content';
-    else if (cat.mood === 'content') cat.mood = 'tired';
-    else cat.mood = 'unhappy';
+  activeApproach = undefined;
+  const cat = readyCats(gameState).find(c => c.id === catId);
+  const job = openOffers(gameState).find(j => j.id === jobId);
+  if (!cat || !job) {
+    switchScene('TownMapScene');
+    return;
   }
+  // Give new players space to learn the controls before their first paycheck.
+  if (gameState.totalJobsCompleted === 0) {
+    switchScene('TownMapScene');
+    showChoiceOverlay(job, gameState.cats.indexOf(cat));
+    showToast('Free retry. Try again or switch games.');
+    return;
+  }
+  workday(gameState).failed.push(job.id);
+  workday(gameState).worked.push(cat.id);
+  if (cat.mood === 'happy') cat.mood = 'content';
+  else if (cat.mood === 'content') cat.mood = 'tired';
+  else cat.mood = 'unhappy';
 
   // Lose a small amount of fish (wasted time/resources)
-  const penalty = job ? Math.floor(job.baseReward * 0.3) : 2;
+  const penalty = Math.min(gameState.fish, Math.floor(job.baseReward * 0.3));
   if (gameState.fish >= penalty) {
     gameState.fish -= penalty;
   } else {
@@ -1814,19 +1687,19 @@ eventBus.on('puzzle-quit', ({ jobId, catId }: any = {}) => {
   setTimeout(() => suggestEndDay(), 1500);
 });
 
-function advanceDay(): { foodCost: number; stationedEarned: number; events: string[]; fishRemaining: number } {
+function advanceDay(): { feast?: boolean; foodCost: number; stationedEarned: number; events: string[]; fishRemaining: number } {
   if (!gameState) return { foodCost: 0, stationedEarned: 0, events: [], fishRemaining: 0 };
+  const rival = settleRivalDay(gameState);
+  const feast = !!gameState.flags.feastTonight;
+  delete gameState.flags.feastTonight;
   gameState.day++;
-
-  // Reset day timer and worked cats
+  delete gameState.workday;
   resetDayTimer();
-  catsWorkedToday.clear();
-  jobsCompletedToday.clear();
-  cachedDailyJobs = null;
-  acceptedJob = null; // Clear stale accepted job when day changes
+  acceptedJob = null;
+  activeApproach = undefined;
+  overlayLayer.querySelectorAll('.job-picker').forEach(el => el.remove());
 
-  // Daily upkeep scales with chapter and cat levels
-  const foodCost = calculateDailyUpkeep(gameState);
+  const foodCost = feast ? 0 : calculateDailyUpkeep(gameState);
   if (gameState.fish >= foodCost) {
     gameState.fish -= foodCost;
     // Well-fed cats recover mood
@@ -1902,18 +1775,26 @@ function advanceDay(): { foodCost: number; stationedEarned: number; events: stri
   const bedCount = gameState.furniture.filter((fp) => {
     return ['straw_bed', 'woolen_blanket', 'cushioned_basket'].includes(fp.furnitureId);
   }).length;
-  if (bedCount < gameState.cats.length) {
+  if (!feast && bedCount < gameState.cats.length) {
     const unbeddedCount = gameState.cats.length - bedCount;
     // Drop mood for the last N cats (non-player) who don't have beds
-    const nonPlayerCats = gameState.cats.filter((c: any) => !c.isPlayer);
+    const nonPlayerCats = gameState.cats.filter(c => !c.isPlayer);
+    let tired = 0;
     for (let i = 0; i < Math.min(unbeddedCount, nonPlayerCats.length); i++) {
       const cat = nonPlayerCats[nonPlayerCats.length - 1 - i];
       if (cat.mood === 'happy') cat.mood = 'content';
       else if (cat.mood === 'content') cat.mood = 'tired';
+      else continue;
+      tired++;
     }
-    if (unbeddedCount > 0) {
-      events.push(`${unbeddedCount} cat${unbeddedCount > 1 ? 's' : ''} slept on the floor \u2014 mood dropped.`);
+    if (tired) {
+      events.push(`${tired} cat${tired > 1 ? 's' : ''} slept poorly. Find beds at the Carpenter’s shop.`);
     }
+  }
+
+  if (feast) {
+    for (const cat of gameState.cats) cat.mood = 'happy';
+    events.push('Guild feast! The town covered upkeep and every cat ate well.');
   }
 
   // Room unlock passive bonuses. Per playtest (2026-04-18): "add
@@ -1926,12 +1807,7 @@ function advanceDay(): { foodCost: number; stationedEarned: number; events: stri
     gameState.totalFishEarned += 1;
     events.push('Kitchen earned +1 fish.');
   }
-  if (hasOps) {
-    // Show a preview of tomorrow's best job category
-    const categories = ['pest_control', 'courier', 'guard', 'sacred', 'detection'];
-    const tomorrowCat = categories[gameState.day % categories.length];
-    events.push(`Operations intel: tomorrow favors ${tomorrowCat.replace('_', ' ')} work.`);
-  }
+
 
   // Plague escalation — daily pressure while plague is active
   if (gameState.flags.ratPlagueStarted && !gameState.flags.ratPlagueResolved) {
@@ -1961,11 +1837,9 @@ function advanceDay(): { foodCost: number; stationedEarned: number; events: stri
     // control — the town benefits from all guild work, not just
     // ratcatching. Uses totalJobsCompleted (a simple counter) minus
     // a baseline snapshot taken when the plague started.
-    const plagueJobs = gameState.totalJobsCompleted;
-    const prePlagueCount = numFlag("prePlaguePestJobs");
-    const plagueProgress = Math.min(5, plagueJobs - prePlagueCount);
+    const plagueProgress = getPlagueProgress(gameState);
     if (plagueProgress > 0 && plagueProgress < 5) {
-      showToast(`Plague progress: ${plagueProgress}/5 rat nests cleared. The town needs ${5 - plagueProgress} more.`);
+      showToast(`Plague progress: ${plagueProgress}/5 relief jobs done. The town needs ${5 - plagueProgress} more.`);
     }
   }
 
@@ -1974,6 +1848,8 @@ function advanceDay(): { foodCost: number; stationedEarned: number; events: stri
   if (gameState.chapter === 4 && !gameState.flags.longWinterStarted && !gameState.flags.longWinterResolved) {
     checkLongWinterStart(gameState);
   }
+  // Resolve before charging so the first open day has normal upkeep.
+  checkLongWinterResolution(gameState);
   // Active winter — apply pressure each day until resolved.
   if (gameState.flags.longWinterStarted && !gameState.flags.longWinterResolved) {
     const winterDay = getLongWinterDay(gameState);
@@ -1982,7 +1858,7 @@ function advanceDay(): { foodCost: number; stationedEarned: number; events: stri
     const extraUpkeep = Math.min(gameState.fish, calculateDailyUpkeep(gameState));
     if (extraUpkeep > 0) {
       gameState.fish -= extraUpkeep;
-      setTimeout(() => showToast(`The storm doubles your upkeep. -${extraUpkeep} fish for firewood.`), 800);
+      events.push(`Winter firewood −${extraUpkeep} fish.`);
     }
 
     // Mood drops — one cat per day, never the player.
@@ -2003,8 +1879,7 @@ function advanceDay(): { foodCost: number; stationedEarned: number; events: stri
     if (isLongWinterRelationalDay(gameState)) {
       setTimeout(() => eventBus.emit('long-winter-relational'), 2200);
     }
-    // Day 5 — resolution
-    checkLongWinterResolution(gameState);
+
   }
 
   // Inquisition daily check
@@ -2068,36 +1943,16 @@ function advanceDay(): { foodCost: number; stationedEarned: number; events: stri
       return job?.category === 'pest_control';
     }).length;
     if (stationedPestCount > 0) {
-      gameState.flags.plaguePestDone = (Number(gameState.flags.plaguePestDone ?? 0)) + stationedPestCount;
+      gameState.flags.plagueStationed = numFlag("plagueStationed") + stationedPestCount;
       checkRatPlagueResolution(gameState);
       setTimeout(() => showToast(`Stationed pest crews cleared ${stationedPestCount} more nest${stationedPestCount > 1 ? 's' : ''}!`), 2000);
     }
   }
 
-  // Build day summary
-  const parts: string[] = [];
-  if (repBonuses.dailyFish > 0) parts.push(`Reputation: +${repBonuses.dailyFish} fish`);
-  parts.push(`Upkeep: -${foodCost} fish`);
-  if (randomExpense > 0) parts.push(`Expense: -${randomExpense} fish`);
-  if (stationedTotal > 0) {
-    parts.push(`Stationed: +${stationedTotal} fish`);
-  }
-  showToast(`Day ${gameState.day}: ${parts.join(' | ')}`);
-
-  // Show random expense event
-  if (randomExpenseMsg) {
-    setTimeout(() => {
-      playSfx('merchant');
-      showToast(`${randomExpenseMsg} (-${randomExpense} fish)`);
-    }, 1200);
-  }
-
-  // Show station events and check for crises
-  for (const r of stationedResults) {
-    if (r.event) {
-      setTimeout(() => showToast(r.event!), 1500);
-    }
-  }
+  // Show a single ledger at dawn. Short-lived toasts behind it disappear
+  // before the player can read them.
+  if (repBonuses.dailyFish > 0) events.push(`Reputation earned +${repBonuses.dailyFish} fish.`);
+  if (randomExpenseMsg) events.push(`${randomExpenseMsg} −${randomExpense} fish.`);
 
   // Crisis event (~10% chance per day when cats are stationed, chapter 3+)
   if (gameState.chapter >= 3 && gameState.stationedCats.length > 0 && Math.random() < 0.1) {
@@ -2191,16 +2046,10 @@ function advanceDay(): { foodCost: number; stationedEarned: number; events: stri
     }
   }
 
-  // Chapter 6+: Rival guild influence — uncompleted contested jobs count as rival wins
-  if (gameState.chapter >= 6 && cachedDailyJobs) {
-    const contestedJobs = (cachedDailyJobs as JobDef[]).filter((j) => j.contested);
-    const contestedLost = contestedJobs.filter((j: JobDef) => !jobsCompletedToday.has(j.id));
-    if (contestedLost.length > 0) {
-      const rivalInfluence = numFlag("rivalInfluence") + contestedLost.length;
-      gameState.flags.rivalInfluence = rivalInfluence;
-      showToast(`The Silver Paws claimed ${contestedLost.length} contested job${contestedLost.length > 1 ? 's' : ''}. Their influence: ${rivalInfluence}`);
-
-      // Consequences at thresholds
+  if (rival) {
+    const { influence: rivalInfluence, lost } = rival;
+    if (lost > 0) {
+      events.push(`Silver Paws claimed ${lost} contested job${lost === 1 ? '' : 's'}. Influence ${rivalInfluence}.`);
       if (rivalInfluence >= 10 && !gameState.flags.rivalPoached) {
         gameState.flags.rivalPoached = true;
         const poachable = gameState.cats.filter((c) => c.id !== 'player_wildcat' && c.mood !== 'happy');
@@ -2212,17 +2061,9 @@ function advanceDay(): { foodCost: number; stationedEarned: number; events: stri
           setTimeout(() => showToast(`${poached.name} was poached by the Silver Paws! Reduce their influence by completing contested jobs.`), 2000);
         }
       }
-    } else if (contestedJobs.length > 0) {
-      // Player completed all contested jobs — reduce rival influence
-      const current = numFlag("rivalInfluence");
-      if (current > 0) {
-        const reduced = Math.max(0, current - 2);
-        gameState.flags.rivalInfluence = reduced;
-        showToast(`You defended all contested jobs! Silver Paws influence: ${reduced}`);
-
-        // Win condition: rival influence reduced to 0
-        if (reduced === 0 && !gameState.flags.rivalDefeated) {
-          gameState.flags.rivalDefeated = true;
+    } else {
+      events.push(`Defended every contested job! Silver Paws influence ${rivalInfluence}.`);
+      if (rivalInfluence === 0) {
           playSfx('chapter');
           setTimeout(() => {
             const ov = document.createElement('div');
@@ -2255,15 +2096,22 @@ function advanceDay(): { foodCost: number; stationedEarned: number; events: stri
             show(); ov.addEventListener('click', show);
             document.body.appendChild(ov);
           }, 2000);
-        }
       }
     }
   }
 
   checkRatPlagueResolution(gameState);
   checkChapterAdvance(gameState);
+  const offers = openOffers(gameState);
+  if (hasOps && offers.length) {
+    const best = offers.reduce((a, b) => a.baseReward > b.baseReward ? a : b);
+    events.push(`Operations intel · ${best.name} has the highest starting pay at ${best.baseReward} fish.`);
+  }
   saveGame(gameState);
   updateStatusBar();
+  if (game.scene.isActive('TownMapScene') || game.scene.isActive('GuildhallScene')) {
+    switchScene(game.scene.isActive('TownMapScene') ? 'TownMapScene' : 'GuildhallScene');
+  }
 
   // Schedule (or replace) the "your cats are waiting" reminder for ~16h.
   // No-op on web; on Android it will fire even if the app is closed.
@@ -2306,19 +2154,20 @@ function advanceDay(): { foodCost: number; stationedEarned: number; events: stri
   }
 
   events.push(...stationedResults.filter((r) => r.event).map((r) => r.event!));
-  return { foodCost, stationedEarned: stationedTotal, events, fishRemaining: gameState.fish };
+  return { feast, foodCost, stationedEarned: stationedTotal, events, fishRemaining: gameState.fish };
 }
 
 
 function allCatsBusy(): boolean {
-  if (!gameState) return false;
-  return gameState.cats.every((cat) => isCatStationed(gameState!, cat.id) || catsWorkedToday.has(cat.id));
+  if (!gameState || isRestDay(gameState) || getLongWinterDay(gameState)) return false;
+  return !readyCats(gameState).length || !openOffers(gameState).length;
 }
 
 // Thin wrapper around the extracted overlay module. The overlay's HTML
 // and click handlers live in src/ui/overlays/EndDaySuggestion.ts; this
 // wrapper just bridges main.ts's local state into the deps shape.
 function suggestEndDay(): void {
+  if (!canUseDesk() || !game.scene.isActive('TownMapScene') || document.querySelector('.day-transition-overlay')) return;
   showEndDaySuggestion({
     overlayLayer,
     getGameState: () => gameState,
@@ -2356,12 +2205,12 @@ eventBus.on('chapter-advance', (chapter: number) => {
     setTimeout(() => showToast('The Lean-To has been upgraded to proper Sleeping Quarters.'), 3000);
   }
 
-  // Announce new minigame unlocks (3 per chapter for Ch.1-5, 0 for Ch.6-7)
+  // Announce the new choices on the board.
   const newMinigame: Record<number, string> = {
-    2: 'New approaches: Sprint (courier run), Vigil (fishing), and Track (scent trail)!',
-    3: 'New approaches: Patrol (lanterns), Fight (brawl), and Rooftops (roof scout)!',
-    4: 'New approaches: Ritual (memory), Read Signs (nonogram), and Slide Blocks!',
-    5: 'New approaches: Pounce (catapult), Pick Lock (heist), and Stealth!',
+    2: 'New detection jobs! Play Track to follow a hidden scent.',
+    3: 'New games include Fishing, Patrol, Brawl and Rooftops!',
+    4: 'Try Ritual, Read Signs and Slide Blocks!',
+    5: 'Try Pounce, Pick Lock and Sneak!',
   };
   if (newMinigame[chapter]) {
     setTimeout(() => showToast(newMinigame[chapter]), 2000);
@@ -2418,7 +2267,6 @@ eventBus.on('rat-plague-start', () => {
   if (gameState) {
     // Baseline for plague progress = total jobs at plague start.
     // All job completions after this point count toward resolution.
-    gameState.flags.prePlaguePestJobs = gameState.totalJobsCompleted;
     gameState.flags.plagueDayStarted = gameState.day;
     addJournalEntry(gameState, 'The Rat Plague has begun. The town is under siege.', 'event');
   }

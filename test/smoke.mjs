@@ -76,6 +76,10 @@ async function main() {
     localStorage.clear();
   });
   const page = await ctx.newPage();
+  // Local gameplay tests run without the optional cloud server.
+  if (['localhost', '127.0.0.1'].includes(new URL(BASE).hostname)) {
+    await page.route('**/api/auth/me', route => route.fulfill({ json: { user: null } }));
+  }
 
   let ignoreFailures = false;
   page.on('console', (msg) => {

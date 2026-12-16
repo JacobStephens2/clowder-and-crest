@@ -3,7 +3,7 @@ import type { JobDef } from './JobBoard';
 import { getCurrentFestival, getDailyWish, getComboMultiplier } from './GameSystems';
 import { calculateDailyUpkeep, calculateStationedDailyIncome } from './GuildMetrics';
 import { getStatMatchScore } from './JobBoard';
-import { getNextChapterHint } from './ProgressionManager';
+import { getNextChapterHint, getPlagueProgress } from './ProgressionManager';
 import { getReputationBonuses, getReputationLabel } from './ReputationSystem';
 
 export interface FocusLine {
@@ -21,7 +21,7 @@ export function getGuildFocusLines(save: SaveData): FocusLine[] {
   const upkeep = calculateDailyUpkeep(save);
   const stationedIncome = calculateStationedDailyIncome(save);
   const net = stationedIncome - upkeep;
-  const festival = getCurrentFestival(save.day);
+  const festival = getCurrentFestival(save.day, save);
   const wish = getDailyWish(save.day, save.cats, save.furniture.map((item) => item.furnitureId));
   const repLabel = getReputationLabel(save.reputationScore);
   const repBonuses = getReputationBonuses(save.reputationScore);
@@ -43,10 +43,10 @@ export function getGuildFocusLines(save: SaveData): FocusLine[] {
   }
 
   if (save.flags.ratPlagueStarted && !save.flags.ratPlagueResolved) {
-    const progress = Number(save.flags.plaguePestDone ?? 0);
+    const progress = getPlagueProgress(save);
     lines.push({
       color: '#cc6666',
-      text: `Rat Plague pressure: ${progress}/5 nests cleared. Pest-control work is your chapter gate right now.`,
+      text: `Plague relief ${progress}/5. Any job helps. Stationed ratcatchers count at dawn.`,
     });
   }
 
@@ -105,8 +105,8 @@ export function getGuildFocusLines(save: SaveData): FocusLine[] {
 export function getJobMomentLines(save: SaveData, job: JobDef, cat: CatSaveData): string[] {
   const lines: string[] = [];
   const match = getStatMatchScore(cat, job);
-  const festival = getCurrentFestival(save.day);
-  const comboMult = getComboMultiplier(cat.id, job.category, save.day);
+  const festival = getCurrentFestival(save.day, save);
+  const comboMult = getComboMultiplier(cat, job.category, save.day);
   const repBonuses = getReputationBonuses(save.reputationScore);
 
   if (festival && (festival.category === 'all' || festival.category === job.category)) {
@@ -114,11 +114,11 @@ export function getJobMomentLines(save: SaveData, job: JobDef, cat: CatSaveData)
   }
 
   if (comboMult > 1) {
-    lines.push(`${cat.name} can extend a ${job.category} streak to x${comboMult.toFixed(2)} reward.`);
+    lines.push(`${cat.name} can extend a ${job.category.replace('_', ' ')} streak for ×${comboMult.toFixed(2)} pay.`);
   }
 
   if (cat.specialization === job.category) {
-    lines.push('This cat is already specialized here, so this is one of your cleanest long-term assignments.');
+    lines.push(`This is ${cat.name}’s specialty.`);
   } else if (!cat.specialization && cat.level >= 4) {
     lines.push('This category is close to locking in the cat’s permanent role.');
   }
@@ -130,7 +130,7 @@ export function getJobMomentLines(save: SaveData, job: JobDef, cat: CatSaveData)
   }
 
   if (match >= 0.75) {
-    lines.push('This cat is an excellent stat fit, so the active clear should convert well into fish.');
+    lines.push('A strong match. Win to earn the skill bonus.');
   }
 
   return lines.slice(0, 3);

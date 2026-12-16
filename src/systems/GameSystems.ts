@@ -1,21 +1,18 @@
-// ── Job combo tracking ──
-const jobCombos = new Map<string, { category: string; count: number; lastDay: number }>();
+import type { CatSaveData } from './SaveManager';
 
-export function getComboMultiplier(catId: string, category: string, day: number): number {
-  const combo = jobCombos.get(catId);
-  if (combo && combo.category === category && combo.lastDay === day - 1) {
-    return 1 + Math.min(combo.count, 5) * 0.05;
-  }
-  return 1;
+// The first win sets this cat's streak for the day. An encore neither
+// breaks it nor counts as another day. Each save carries its own history.
+export function getComboMultiplier(cat: CatSaveData, category: string, day: number): number {
+  const streak = cat.streak;
+  return streak?.category === category && streak.lastDay === day - 1
+    ? 1 + Math.min(streak.count, 5) * 0.05 : 1;
 }
 
-export function updateCombo(catId: string, category: string, day: number): number {
-  const combo = jobCombos.get(catId);
-  let count = 1;
-  if (combo && combo.category === category && combo.lastDay === day - 1) {
-    count = combo.count + 1;
-  }
-  jobCombos.set(catId, { category, count, lastDay: day });
+export function updateCombo(cat: CatSaveData, category: string, day: number): number {
+  const streak = cat.streak;
+  if (streak?.lastDay === day) return streak.count;
+  const count = streak?.category === category && streak.lastDay === day - 1 ? streak.count + 1 : 1;
+  cat.streak = { category, count, lastDay: day };
   return count;
 }
 
@@ -55,17 +52,20 @@ const FESTIVALS = [
   { name: 'Night of the Watch', bonus: 'All guard jobs pay double today.', category: 'guard', multiplier: 2 },
   { name: 'Festival of Lights', bonus: 'All sacred jobs pay double today.', category: 'sacred', multiplier: 2 },
   { name: 'Day of Mysteries', bonus: 'All detection jobs pay double today.', category: 'detection', multiplier: 2 },
-  { name: 'Fisherman\'s Bounty', bonus: 'Fishing minigames give triple fish!', category: 'all', multiplier: 1.5 },
+  { name: 'Fisherman\'s Bounty', bonus: 'All jobs pay +50% today.', category: 'all', multiplier: 1.5 },
   { name: 'Guild Anniversary', bonus: 'All jobs pay +50%. Celebrate!', category: 'all', multiplier: 1.5 },
 ];
 
-export function getCurrentFestival(day: number, save?: { flags: Record<string, any> }): typeof FESTIVALS[number] | null {
-  if (day % 7 !== 0 || day === 0) return null;
-  // Per playtest (2026-04-18): "don't have market festivals during
-  // the rat plague, as it thematically doesn't fit." Suppress
-  // festivals while the plague is active.
-  if (save?.flags?.ratPlagueStarted && !save?.flags?.ratPlagueResolved) return null;
-  return FESTIVALS[(day / 7) % FESTIVALS.length];
+// Market day comes just before the weekly Day of Rest.
+export function getCurrentFestival(day: number, save: { chapter: number; flags: Record<string, unknown> }): typeof FESTIVALS[number] | null {
+  if (day % 7 !== 6) return null;
+  const f = save.flags;
+  if ((f.ratPlagueStarted && !f.ratPlagueResolved) || (f.longWinterStarted && !f.longWinterResolved) ||
+      (f.inquisitionStarted && !f.inquisitionResolved)) return null;
+  const festival = FESTIVALS[Math.floor(day / 7) % FESTIVALS.length];
+  if (save.chapter < 3 && ['guard', 'sacred'].includes(festival.category)) return FESTIVALS[1];
+  if (save.chapter < 2 && festival.category === 'detection') return FESTIVALS[0];
+  return festival;
 }
 
 // ── Analytics ──
