@@ -135,6 +135,10 @@ async function showPanel() {
 }
 
 async function clickTitleButton(y) {
+  // After Back, Phaser marks TitleScene active before its newly created
+  // buttons have a rendered camera transform for hit testing.
+  await page.evaluate(() => new Promise(resolve =>
+    window.__clowderGame.events.once('postrender', () => resolve())));
   const canvas = await page.locator('#game-container canvas').boundingBox();
   assert.ok(canvas);
   await page.mouse.click(canvas.x + canvas.width / 2, canvas.y + y * canvas.height / 844);

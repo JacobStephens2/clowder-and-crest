@@ -405,6 +405,29 @@ function testSanitizerReplacesCatBreedSpecializationAndIdThatDoNotFit() {
   assert.equal(result!.cats[2].id, 'cat_2');
 }
 
+function testSanitizerKeepsOnlyTheThreeKnownRooms() {
+  const raw = {
+    ...createDefaultSave('Tester'),
+    rooms: [
+      { id: 'sleeping', unlocked: true },
+      { id: '"><img src=x onerror=alert(1)>', unlocked: true },
+      { id: 'kitchen', unlocked: false },
+      { id: 'attic', unlocked: true },
+      { id: 7, unlocked: true },
+      null,
+      'operations',
+      { id: 'operations', unlocked: true },
+    ],
+  };
+  const result = validateAndSanitizeSave(raw);
+  assert.ok(result, 'a save with an unknown room is still accepted');
+  assert.deepEqual(result!.rooms, [
+    { id: 'sleeping', unlocked: true },
+    { id: 'kitchen', unlocked: false },
+    { id: 'operations', unlocked: true },
+  ]);
+}
+
 class FakeEl {
   tagName: string;
   className = '';
@@ -415,10 +438,13 @@ class FakeEl {
   cards: FakeEl[] = [];
   listeners: Record<string, Array<() => void>> = {};
   textContent = '';
+  attrs: Record<string, string> = {};
+  found = new Map<string, FakeEl[]>();
   constructor(tag: string) { this.tagName = tag; }
   set innerHTML(value: string) {
     this.html = value;
     this.cards = [];
+    this.found.clear();
     if (value.includes('class="cat-card"')) {
       const card = new FakeEl('div');
       card.html = value;
@@ -431,22 +457,47 @@ class FakeEl {
     (this.listeners[type] ??= []).push(fn);
   }
   getAttribute(name: string): string | null {
+    if (name in this.attrs) return this.attrs[name];
     if (name !== 'data-cat-id') return null;
     const match = this.html.match(/class="cat-card" data-cat-id="([^"]*)"/);
     if (!match) return null;
-    return match[1]
-      .replace(/&quot;/g, '"')
-      .replace(/&#39;/g, "'")
-      .replace(/&lt;/g, '<')
-      .replace(/&gt;/g, '>')
-      .replace(/&amp;/g, '&');
+    return decodeAttribute(match[1]);
   }
   querySelectorAll(sel: string): FakeEl[] {
     if (sel === '.cat-card') return this.cards;
-    return [];
+    const match = sel.match(/^\.([\w-]+)(?::not\(\.([\w-]+)\))?$/);
+    if (!match) return [];
+    if (!this.found.has(sel)) this.found.set(sel, elementsWithClass(this.html, match[1], match[2]));
+    return this.found.get(sel)!;
   }
   querySelector() { return new FakeEl('img'); }
   remove() {}
+}
+
+function decodeAttribute(value: string): string {
+  return value
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&');
+}
+
+/** The start tags in `html` whose class list has `cls` and not `without`.
+ *  Like a browser, a tag ends at the first `>` outside a quoted value, so
+ *  an attribute that was not escaped is cut short here too. */
+function elementsWithClass(html: string, cls: string, without?: string): FakeEl[] {
+  const found: FakeEl[] = [];
+  for (const [, tag, attrText] of html.matchAll(/<([a-z]+)((?:[^>"]|"[^"]*")*)>/gi)) {
+    const attrs: Record<string, string> = {};
+    for (const [, name, value] of attrText.matchAll(/([\w-]+)="([^"]*)"/g)) attrs[name] = decodeAttribute(value);
+    const classes = (attrs.class ?? '').split(/\s+/);
+    if (!classes.includes(cls) || (without !== undefined && classes.includes(without))) continue;
+    const el = new FakeEl(tag);
+    el.attrs = attrs;
+    found.push(el);
+  }
+  return found;
 }
 
 function installCaptureDom() {
@@ -638,6 +689,139 @@ async function testTextSinksShowApostrophesInsteadOfEntities() {
     const shown = dom.body.children.at(-1)?.children.map((child) => child.textContent).join('\n') ?? '';
     assert.ok(shown.includes("O'Malley kept watch."), shown);
     assert.equal(shown.includes('&#39;'), false, shown);
+  } finally {
+    dom.restore();
+  }
+}
+
+// A room id that breaks out of the attribute it is written into unless
+// it is escaped, and the same id escaped.
+const MARKUP_ROOM_ID = 'x"><img src=x onerror=alert(1)>';
+const MARKUP_ROOM_ID_ESCAPED = 'x&quot;&gt;&lt;img src=x onerror=alert(1)&gt;';
+
+async function initPanelsWith(save: ReturnType<typeof createDefaultSave>, layer: FakeEl) {
+  const panels = await import('../src/ui/Panels.ts');
+  panels.initPanels({
+    getGameState: () => save,
+    setGameState: () => {},
+    overlayLayer: layer as unknown as HTMLElement,
+    saveGame: () => {},
+    showToast: () => {},
+    updateStatusBar: () => {},
+    switchScene: () => {},
+    stopDayTimer: () => {},
+    guildEndDayBtn: new FakeEl('button') as unknown as HTMLElement,
+    guildWishBanner: new FakeEl('div') as unknown as HTMLElement,
+    clearCurrentSave: () => {},
+    getActiveSlot: () => 1,
+    activateSaveSlot: () => ({ ok: false, reason: 'unavailable' }),
+    showNamePrompt: () => {},
+    isActiveSave: () => true,
+  });
+  return panels;
+}
+
+async function testCatCardRoomSelectEscapesTheRoomId() {
+  const dom = installCaptureDom();
+  try {
+    const save = createDefaultSave('Tester');
+    save.rooms = [{ id: MARKUP_ROOM_ID, unlocked: true }];
+    const layer = new FakeEl('div');
+    const { showCatPanel } = await initPanelsWith(save, layer);
+    showCatPanel();
+    const html = layer.children[0]?.innerHTML ?? '';
+    assert.ok(html.includes(`<option value="${MARKUP_ROOM_ID_ESCAPED}"`), html);
+    assert.equal(html.includes('<img src=x'), false, html);
+  } finally {
+    dom.restore();
+  }
+}
+
+async function waitFor<T>(get: () => T | undefined): Promise<T> {
+  for (let i = 0; i < 200; i++) {
+    const value = get();
+    if (value !== undefined) return value;
+    await sleep(10);
+  }
+  throw new Error('timed out waiting for the overlay');
+}
+
+async function testShopRoomPickerEscapesTheRoomId() {
+  const dom = installCaptureDom();
+  try {
+    const save = createDefaultSave('Tester');
+    save.rooms = [{ id: 'sleeping', unlocked: true }, { id: MARKUP_ROOM_ID, unlocked: true }];
+    const layer = new FakeEl('div');
+    const { showFurnitureShop } = await initPanelsWith(save, layer);
+    showFurnitureShop();
+    const shop = await waitFor(() => layer.children[0]);
+    const lantern = shop.querySelectorAll('.shop-item:not(.disabled)').find((el) => el.getAttribute('data-item-id') === 'lantern');
+    assert.ok(lantern, shop.innerHTML);
+    lantern.listeners.click[0]();
+    const html = layer.children[1]?.innerHTML ?? '';
+    assert.ok(html.includes(`data-room="${MARKUP_ROOM_ID_ESCAPED}"`), html);
+    assert.equal(html.includes('<img src=x'), false, html);
+  } finally {
+    dom.restore();
+  }
+}
+
+async function testMovePickerHandsThePickedRoomToTheRoomScene() {
+  const { showMoveFurniturePicker } = await import('../src/ui/overlays/MoveFurniturePicker.ts');
+  const dom = installCaptureDom();
+  try {
+    const picked: string[] = [];
+    showMoveFurniturePicker({
+      furnitureId: 'straw_bed',
+      rooms: [{ id: 'kitchen', unlocked: true }, { id: 'operations', unlocked: true }],
+      onMove: (roomId) => picked.push(roomId),
+      onClose: () => {},
+    });
+    const picker = dom.body.children[0];
+    assert.ok(picker?.innerHTML.includes('<h2>Move Straw Bed</h2>'), picker?.innerHTML);
+    const buttons = picker.querySelectorAll('.move-furn-btn');
+    assert.deepEqual(buttons.map((b) => b.getAttribute('data-room')), ['kitchen', 'operations']);
+    buttons[1].listeners.click[0]();
+    assert.deepEqual(picked, ['operations']);
+  } finally {
+    dom.restore();
+  }
+}
+
+async function testMovePickerEscapesTheRoomId() {
+  const { showMoveFurniturePicker } = await import('../src/ui/overlays/MoveFurniturePicker.ts');
+  const dom = installCaptureDom();
+  try {
+    const picked: string[] = [];
+    showMoveFurniturePicker({
+      furnitureId: 'straw_bed',
+      rooms: [{ id: MARKUP_ROOM_ID, unlocked: true }],
+      onMove: (roomId) => picked.push(roomId),
+      onClose: () => {},
+    });
+    const picker = dom.body.children[0];
+    assert.ok(picker?.innerHTML.includes(`data-room="${MARKUP_ROOM_ID_ESCAPED}"`), picker?.innerHTML);
+    assert.equal(picker.innerHTML.includes('<img src=x'), false, picker.innerHTML);
+    picker.querySelectorAll('.move-furn-btn')[0].listeners.click[0]();
+    assert.deepEqual(picked, [MARKUP_ROOM_ID], 'the picked id reaches the room scene as text');
+  } finally {
+    dom.restore();
+  }
+}
+
+async function testMovePickerEscapesTheFurnitureName() {
+  const { showMoveFurniturePicker } = await import('../src/ui/overlays/MoveFurniturePicker.ts');
+  const dom = installCaptureDom();
+  try {
+    showMoveFurniturePicker({
+      furnitureId: '<img src=x onerror=alert(1)>',
+      rooms: [{ id: 'kitchen', unlocked: true }],
+      onMove: () => {},
+      onClose: () => {},
+    });
+    const html = dom.body.children[0]?.innerHTML ?? '';
+    assert.ok(html.includes('<h2>Move &lt;Img Src=X Onerror=Alert(1)&gt;</h2>'), html);
+    assert.equal(/<img/i.test(html), false, html);
   } finally {
     dom.restore();
   }
@@ -908,6 +1092,7 @@ testSanitizerStripsControlCharacters();
 testSanitizerKeepsHtmlEntitiesAsLiteralText();
 testEscEncodesApostrophesWithTheOtherHtmlCharacters();
 testSanitizerReplacesCatBreedSpecializationAndIdThatDoNotFit();
+testSanitizerKeepsOnlyTheThreeKnownRooms();
 testSanitizerRejectsInvalidStructure();
 testSanitizerClampsDangerousNumericFields();
 testSanitizerLimitsCatArrayLength();
@@ -932,6 +1117,11 @@ await testCatCardAndPortraitEscapeCatTextIncludingApostrophes();
 await testSanitizerReplacesNonNumericCatStats();
 await testResultOverlayEscapesCatName();
 await testTextSinksShowApostrophesInsteadOfEntities();
+await testMovePickerHandsThePickedRoomToTheRoomScene();
+await testCatCardRoomSelectEscapesTheRoomId();
+await testShopRoomPickerEscapesTheRoomId();
+await testMovePickerEscapesTheRoomId();
+await testMovePickerEscapesTheFurnitureName();
 testContinueActivatesTheSelectedSlotBeforeStartup();
 testInstallFailureKeepsTheCurrentGuildAndPlaytime();
 testMirrorFailureDoesNotReportANumberedInstallFailure();
