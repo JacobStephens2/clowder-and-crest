@@ -1105,7 +1105,7 @@ body::before {
   content: "";
   position: fixed;
   inset: 0;
-  background: linear-gradient(#1b1213ad,#140f10e6), url('/assets/sprites/scenes/town_dusk.png') center / cover;
+  background: linear-gradient(#1b1213ad,#140f10e6), var(--interior-art, url('/assets/sprites/scenes/town_dusk.png')) center / cover;
   image-rendering: pixelated;
 }
 body.title-view::before {

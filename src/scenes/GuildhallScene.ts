@@ -100,8 +100,8 @@ export class GuildhallScene extends Phaser.Scene {
     eventBus.emit('show-ui');
     eventBus.emit('set-active-tab', 'guildhall');
 
-    const illustration = this.add.image(GAME_WIDTH / 2, 21, 'scene_town').setOrigin(0.5, 0);
-    illustration.setAlpha(0.36).setCrop(0, 0, 388, 120);
+    const illustration = this.add.image(GAME_WIDTH / 2, 21, 'scene_town_dusk').setOrigin(0.5, 0);
+    illustration.setAlpha(0.36).setDisplaySize(GAME_WIDTH, 120);
     this.add.rectangle(GAME_WIDTH / 2, 115, GAME_WIDTH, 55, 0x171316, 0.65);
 
     // Guild name header
@@ -238,21 +238,16 @@ export class GuildhallScene extends Phaser.Scene {
       const unlocked = roomData?.unlocked ?? false;
 
       this.add.rectangle(cx, y + ROOM_HEIGHT / 2, ROOM_WIDTH, ROOM_HEIGHT, room.floorColor);
+      const backdrop = 'guild_' + room.backdrop;
+      if (this.textures.exists(backdrop)) {
+        this.add.image(cx, y + ROOM_HEIGHT / 2, backdrop)
+          .setDisplaySize(ROOM_WIDTH, ROOM_HEIGHT).setAlpha(unlocked ? 0.92 : 0.32);
+      }
       if (unlocked) {
-        const scene = room.id === 'sleeping' && save.chapter < 2 ? 'scene_town' : 'scene_room';
-        const art = this.add.image(cx, y + ROOM_HEIGHT / 2, scene);
-        const width = scene === 'scene_room' ? 260 : 386;
-        const height = Math.round(width * ROOM_HEIGHT / ROOM_WIDTH);
-        art.setCrop((art.width - width) / 2, (art.height - height) / 2, width, height);
-        art.setScale(ROOM_WIDTH / width).setAlpha(0.77);
         this.add.rectangle(cx, y + 23, ROOM_WIDTH, 46, 0x140e10, 0.82);
         this.add.rectangle(cx, y + ROOM_HEIGHT - 12, ROOM_WIDTH, 24, 0x140e10, 0.84);
       } else {
-        const boards = this.add.graphics();
-        for (let dy = 0; dy < ROOM_HEIGHT - 4; dy += 19) {
-          boards.fillStyle(0x17100c, 0.35);
-          boards.fillRect(cx - ROOM_WIDTH / 2, y + dy, ROOM_WIDTH, 2);
-        }
+        this.add.rectangle(cx + 41, y + 76, 190, 118, 0x160e11, 0.82);
       }
       // Border
       const border = this.add.rectangle(cx, y + ROOM_HEIGHT / 2, ROOM_WIDTH, ROOM_HEIGHT);
@@ -388,7 +383,7 @@ export class GuildhallScene extends Phaser.Scene {
 
   private drawCats(save: SaveData, cx: number, baseY: number): void {
     const catCount = save.cats.length;
-    const spacing = Math.min(60, (ROOM_WIDTH - 40) / catCount);
+    const spacing = Math.min(91, (ROOM_WIDTH - 40) / catCount);
     const startX = cx - ((catCount - 1) * spacing) / 2;
 
     const moodColors: Record<string, string> = {
@@ -398,7 +393,7 @@ export class GuildhallScene extends Phaser.Scene {
       unhappy: '#e48879',
     };
 
-    const directions = ['south', 'east', 'west', 'north'];
+    const directions = ['east', 'west', 'south', 'north'];
 
     save.cats.forEach((cat, i) => {
       const x = startX + i * spacing;
@@ -406,8 +401,8 @@ export class GuildhallScene extends Phaser.Scene {
 
       if (BREEDS_WITH_SPRITES.has(cat.breed)) {
         const dir = directions[i % directions.length];
-        const sprite = this.add.sprite(x, y - 10, `${cat.breed}_idle_${dir}`);
-        sprite.setScale(catCount <= 2 ? 2.1 : 1.45);
+        const sprite = this.add.sprite(x, y - 15, `${cat.breed}_idle_${dir}`);
+        sprite.setScale(Math.min(1.5, spacing / 52));
         sprite.texture.setFilter(Phaser.Textures.FilterMode.NEAREST);
 
         this.tweens.add({
@@ -418,11 +413,6 @@ export class GuildhallScene extends Phaser.Scene {
           repeat: -1,
           ease: 'Sine.easeInOut',
         });
-
-        // Wish thought bubble — only for the cat with the active wish.
-        if (this.activeWish && this.activeWish.catId === cat.id) {
-          this.drawWishBubble(x + 14, y - 30);
-        }
       } else {
         const color = parseInt((BREED_COLORS[cat.breed] ?? '#8B7355').replace('#', ''), 16);
         const gfx = this.add.graphics();
@@ -453,12 +443,10 @@ export class GuildhallScene extends Phaser.Scene {
           repeat: -1,
           ease: 'Sine.easeInOut',
         });
-
-        // Wish thought bubble — same affordance for the no-sprite path.
-        if (this.activeWish && this.activeWish.catId === cat.id) {
-          this.drawWishBubble(x + 14, y - 30);
-        }
       }
+
+      // Float the wish above the cat's ears, leaving its face visible.
+      if (this.activeWish?.catId === cat.id) this.drawWishBubble(x + 18, y - 48);
 
       const maxLetters = Math.max(6, Math.floor(spacing / 6));
       const name = catCount > 1 && cat.name.length > maxLetters ? cat.name.slice(0, maxLetters - 1) + '…' : cat.name;

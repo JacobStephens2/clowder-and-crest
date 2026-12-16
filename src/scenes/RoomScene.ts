@@ -1,4 +1,4 @@
-import { catsInRoom } from '../systems/GuildRooms';
+import { catsInRoom, getRooms, roomArt } from '../systems/GuildRooms';
 import Phaser from 'phaser';
 import { eventBus } from '../utils/events';
 import { DPR, GAME_WIDTH, GAME_HEIGHT, BREED_COLORS, BREED_NAMES } from '../utils/constants';
@@ -19,7 +19,9 @@ const GRID_COLS = 7;
 const GRID_ROWS = 7;
 const TILE_SIZE = 48;
 const GRID_LEFT = (GAME_WIDTH - GRID_COLS * TILE_SIZE) / 2;
-const GRID_TOP = 80;
+// Reserve the back wall above the walkable tiles. Drag, tap and joystick
+// coordinates all use this same origin.
+const GRID_TOP = 200;
 
 function toWorld(col: number, row: number): { x: number; y: number } {
   return {
@@ -110,15 +112,6 @@ export class RoomScene extends Phaser.Scene {
         ease: 'Sine.easeInOut',
       });
     }
-    // Flickering hearth glow if kitchen
-    if (this.roomId === 'kitchen') {
-      const glow = this.add.circle(GAME_WIDTH / 2, GAME_HEIGHT / 2 + 40, 60, 0xdda055, 0.06);
-      glow.setDepth(0);
-      this.tweens.add({
-        targets: glow, alpha: { from: 0.03, to: 0.08 },
-        duration: 800 + Math.random() * 600, yoyo: true, repeat: -1,
-      });
-    }
     // Rain streaks during the plague
     if (save.flags.ratPlagueStarted && !save.flags.ratPlagueResolved) {
       const rainGfx = this.add.graphics().setDepth(60);
@@ -182,13 +175,13 @@ export class RoomScene extends Phaser.Scene {
     backBtn.on('pointerout', () => backBtn.setColor('#8b7355'));
 
     // Room title
-    const chapter = save?.chapter ?? 1;
-    const roomNames: Record<string, string> = {
-      sleeping: chapter < 2 ? 'The Lean-To' : 'Sleeping Quarters',
-      kitchen: 'Kitchen & Pantry',
-      operations: 'Operations Hall',
-    };
-    this.add.text(GAME_WIDTH / 2, 52, roomNames[this.roomId] ?? this.roomId, {
+    const rooms = getRooms(save.chapter);
+    const room = rooms.find(r => r.id === this.roomId) ?? rooms[0];
+    // A relative CSS URL would resolve against the bundled stylesheet.
+    const backdrop = new URL(roomArt[room.backdrop], document.baseURI);
+    document.body.style.setProperty('--interior-art', `url("${backdrop.href}")`);
+    this.events.once('shutdown', () => document.body.style.removeProperty('--interior-art'));
+    this.add.text(GAME_WIDTH / 2, 52, room.name, {
       fontFamily: 'Georgia, serif',
       fontSize: '20px',
       color: '#c4956a',
@@ -198,12 +191,12 @@ export class RoomScene extends Phaser.Scene {
     if (save.furniture.some((f) => f.room === this.roomId)) {
       this.add.text(GAME_WIDTH / 2, 68, 'Drag furniture to rearrange. Drag off-grid to move rooms.', {
         fontFamily: 'Georgia, serif',
-        fontSize: '8px',
-        color: '#555',
+        fontSize: '11px',
+        color: '#cfb896', resolution: DPR,
       }).setOrigin(0.5);
     }
 
-    this.drawRoom();
+    this.drawRoom(room.backdrop);
     this.drawFurniture(save);
     this.drawCats(save);
     this.drawAmbience();
@@ -223,36 +216,46 @@ export class RoomScene extends Phaser.Scene {
     });
   }
 
-  private drawRoom(): void {
-    // Background room art
-    if (this.textures.exists('scene_room')) {
-      const roomBg = this.add.sprite(GAME_WIDTH / 2, GRID_TOP + (GRID_ROWS * TILE_SIZE) / 2, 'scene_room');
-      roomBg.texture.setFilter(Phaser.Textures.FilterMode.NEAREST);
-      roomBg.setScale(GRID_COLS * TILE_SIZE / roomBg.width);
-      roomBg.setAlpha(0.15);
-    }
-
-    const gfx = this.add.graphics();
+  private drawRoom(backdrop: keyof typeof roomArt): void {
     const gridW = GRID_COLS * TILE_SIZE;
     const gridH = GRID_ROWS * TILE_SIZE;
+    const wallThickness = 10;
+    const art = 'guild_' + backdrop;
+    if (this.textures.exists(art)) {
+      const wall = this.add.image(GAME_WIDTH / 2, 84, art).setOrigin(0.5, 0);
+      wall.setScale((gridW + wallThickness * 2) / wall.width);
+      wall.setCrop(0, 0, wall.width, Math.ceil((GRID_TOP - wall.y) / wall.scaleY));
+      if (backdrop === 'kitchen') {
+        const glow = this.add.circle(GRID_LEFT + gridW * 0.29, 163, 39, 0xffb552, 0.06);
+        this.tweens.add({
+          targets: glow, alpha: { from: 0.03, to: 0.11 },
+          duration: 800 + Math.random() * 600, yoyo: true, repeat: -1,
+        });
+      }
+    }
+    const gfx = this.add.graphics();
 
     // Room-specific floor palettes
-    const floorPalettes: Record<string, { base: number[]; accent: number; grain: number }> = {
-      sleeping: {
+    const floorPalettes: Record<keyof typeof roomArt, { base: number[]; accent: number; grain: number }> = {
+      shelter: {
         base: [0x3a3228, 0x352e24, 0x382f26, 0x33291f],
         accent: 0x4a3a2a, grain: 0x2a2218,
       },
+      sleeping: {
+        base: [0x584050, 0x523b4c, 0x543e51, 0x503a4b],
+        accent: 0x987281, grain: 0x2c1d31,
+      },
       kitchen: {
-        base: [0x3a3430, 0x36302c, 0x38322e, 0x342e2a],
-        accent: 0x4a4038, grain: 0x2a2420,
+        base: [0x713c2a, 0x6a3728, 0x703727, 0x653324],
+        accent: 0xda9664, grain: 0x351b17,
       },
       operations: {
-        base: [0x2e3432, 0x2a302e, 0x2c322e, 0x282e2c],
-        accent: 0x3a4a42, grain: 0x1e2624,
+        base: [0x29314c, 0x222941, 0x262e49, 0x232942],
+        accent: 0x697798, grain: 0x101424,
       },
     };
 
-    const palette = floorPalettes[this.roomId] ?? floorPalettes.sleeping;
+    const palette = floorPalettes[backdrop];
 
     // Floor tiles with wood plank effect
     for (let row = 0; row < GRID_ROWS; row++) {
@@ -300,7 +303,6 @@ export class RoomScene extends Phaser.Scene {
     }
 
     // Walls with stone texture
-    const wallThickness = 10;
     const wallColors = { top: 0x3a3632, left: 0x343028, right: 0x302c28, bottom: 0x363230 };
 
     // Draw each wall with stone block pattern
@@ -337,16 +339,6 @@ export class RoomScene extends Phaser.Scene {
     gfx.strokeRect(GRID_LEFT - wallThickness, GRID_TOP - wallThickness, gridW + wallThickness * 2, gridH + wallThickness * 2);
     gfx.strokeRect(GRID_LEFT, GRID_TOP, gridW, gridH);
 
-    // Window
-    const winX = GRID_LEFT + gridW * 0.4;
-    const winW = 40;
-    gfx.fillStyle(0x1a2a3a, 0.6);
-    gfx.fillRect(winX, GRID_TOP - wallThickness, winW, wallThickness);
-    gfx.lineStyle(1, 0x4a4035, 0.8);
-    gfx.strokeRect(winX, GRID_TOP - wallThickness, winW, wallThickness);
-    gfx.fillStyle(0x8899aa, 0.03);
-    gfx.fillRect(winX - 5, GRID_TOP, winW + 10, 60);
-
     // Torch
     const torchY = GRID_TOP + gridH * 0.3;
     const torchX = GRID_LEFT + gridW + wallThickness / 2;
@@ -367,15 +359,18 @@ export class RoomScene extends Phaser.Scene {
     });
 
     // Room-specific environmental details
-    this.drawRoomDetails(gfx, gridW, gridH);
+    this.drawRoomDetails(gfx, gridW, gridH, backdrop);
   }
 
-  private drawRoomDetails(gfx: Phaser.GameObjects.Graphics, gridW: number, gridH: number): void {
-    switch (this.roomId) {
+  private drawRoomDetails(gfx: Phaser.GameObjects.Graphics, gridW: number, gridH: number, backdrop: keyof typeof roomArt): void {
+    switch (backdrop) {
       case 'sleeping': {
         // Moon glow through window
-        gfx.fillStyle(0x8899bb, 0.04);
-        gfx.fillEllipse(GRID_LEFT + gridW * 0.4 + 20, GRID_TOP + 40, 80, 50);
+        gfx.fillStyle(0xabbcff, 0.09);
+        gfx.fillEllipse(GRID_LEFT + gridW * 0.22, GRID_TOP + 40, 80, 50);
+        break;
+      }
+      case 'shelter': {
         // Cobwebs in corners
         gfx.lineStyle(1, 0x4a4a4a, 0.15);
         gfx.lineBetween(GRID_LEFT, GRID_TOP, GRID_LEFT + 25, GRID_TOP);
@@ -391,11 +386,11 @@ export class RoomScene extends Phaser.Scene {
         break;
       }
       case 'kitchen': {
-        // Smoke wisps from the hearth area (top-right)
+        // Steam above the pot
         for (let i = 0; i < 3; i++) {
-          const smokeX = GRID_LEFT + gridW * 0.75 + Math.random() * 30;
-          const smokeY = GRID_TOP + 20 + i * 15;
-          const smoke = this.add.ellipse(smokeX, smokeY, 8 + Math.random() * 6, 4, 0x555555, 0.08);
+          const smokeX = GRID_LEFT + gridW * 0.26 + Math.random() * 20;
+          const smokeY = 137 + i * 2;
+          const smoke = this.add.ellipse(smokeX, smokeY, 8 + Math.random() * 6, 4, 0xffe7cd, 0.19);
           this.tweens.add({
             targets: smoke, y: smokeY - 20, alpha: 0, duration: 3000 + Math.random() * 2000,
             yoyo: true, repeat: -1, ease: 'Sine.easeInOut',
@@ -406,14 +401,10 @@ export class RoomScene extends Phaser.Scene {
         gfx.fillEllipse(GRID_LEFT + gridW * 0.5, GRID_TOP + gridH * 0.6, 40, 25);
         // Warm light from hearth
         gfx.fillStyle(0xdda055, 0.03);
-        gfx.fillEllipse(GRID_LEFT + gridW * 0.75, GRID_TOP + 30, 60, 40);
+        gfx.fillEllipse(GRID_LEFT + gridW * 0.29, GRID_TOP + 30, 80, 50);
         break;
       }
       case 'operations': {
-        // Map / notice on the wall (top wall)
-        gfx.fillStyle(0x5a4a3a, 0.4);
-        gfx.fillRect(GRID_LEFT + gridW * 0.15, GRID_TOP - 8, 30, 7);
-        gfx.fillRect(GRID_LEFT + gridW * 0.6, GRID_TOP - 8, 40, 7);
         // Ink splotches on floor
         gfx.fillStyle(0x1a1a2a, 0.08);
         gfx.fillCircle(GRID_LEFT + gridW * 0.3, GRID_TOP + gridH * 0.4, 5);

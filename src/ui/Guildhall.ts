@@ -1,4 +1,4 @@
-import { catsInRoom, getRooms } from '../systems/GuildRooms';
+import { catsInRoom, getRooms, roomArt } from '../systems/GuildRooms';
 import { getChapterName } from '../systems/ProgressionManager';
 import type { SaveData } from '../systems/SaveManager';
 import { ALL_BREED_IDS } from '../utils/constants';
@@ -9,17 +9,7 @@ export function guildLayout() {
   return window.matchMedia('(min-width: 960px) and (min-height: 600px)');
 }
 
-// Extend only the repeating masonry in room.png. The door, window and
-// corners stay intact even when the room is wider than the mobile sprite.
-function stoneRoom() {
-  const tiles = Array(6).fill([119, 14]);
-  const strips = [[38, 90], ...tiles, [128, 83], ...tiles, [211, 91]];
-  return '<div class="hall-stone">' + strips.map(([x, width]) =>
-    `<span style="flex:${width}"><img alt="" src="assets/sprites/scenes/room.png"
-      style="width:${33600 / width}%;left:${-100 * x / width}%"></span>`).join('') + '</div>';
-}
-
-const furnitureSlots = [[14, 69], [79, 76], [84, 46], [35, 45], [65, 46], [12, 41], [57, 77], [43, 77]];
+const furnitureSlots = [[13, 79], [85, 76], [94, 64], [6, 65], [74, 81], [26, 81], [58, 84], [42, 84]];
 function furnishings(save: SaveData, id: string) {
   const items = save.furniture.filter(f => f.room === id).slice(0, furnitureSlots.length);
   return items.map(({ furnitureId }, i) => {
@@ -44,7 +34,7 @@ function residents(save: SaveData, room: string) {
     const pose = offset === 0 && group.length > 1 ? 'interact/sit/frame_003' : offset < 0 ? 'east' : 'west';
     const breed = ALL_BREED_IDS.find(id => id === cat.breed) ?? 'wildcat';
     return `<button data-cat="${esc(cat.id)}" class="hall-cat" title="View ${esc(cat.name)}"
-        style="left:${50 + spacing * offset}%;top:${offset === 0 ? 69 : 63}%;animation-delay:-${i * 0.7}s">
+        style="left:${50 + spacing * offset}%;top:${offset === 0 ? 72 : 67}%;animation-delay:-${i * 0.7}s">
       <img alt="" src="assets/sprites/${breed}/${pose}.png">
       <span>${esc(cat.name)}</span>
     </button>`;
@@ -55,7 +45,6 @@ export function hallHtml(save: SaveData, selected: string, goals: string, roster
   const rooms = getRooms(save.chapter);
   const room = rooms.find(r => r.id === selected) ?? rooms[0];
   const unlocked = (id: string) => save.rooms.some(r => r.id === id && r.unlocked);
-  const outdoors = save.chapter < 2 && room.id === 'sleeping';
   const tabs = rooms.map(r => `
     <button data-room="${r.id}" aria-pressed="${r === room}">${r.name}${unlocked(r.id) ? '' : ` <small>· ${r.cost} fish</small>`}</button>
   `).join('');
@@ -87,8 +76,9 @@ export function hallHtml(save: SaveData, selected: string, goals: string, roster
       <div class="hall-tabs" role="group" aria-label="Rooms">${tabs}
         ${save.chapter >= 5 ? '<button data-desk="cellar">Cellar ›</button>' : ''}
       </div>
-      <div class="hall-interior ${outdoors ? 'hall-shelter' : ''}" data-interior="${room.id}">
-        ${outdoors ? '' : stoneRoom()}${scene}
+      <div class="hall-interior" data-interior="${room.id}">
+        <img class="hall-backdrop" alt="" src="${roomArt[room.backdrop]}">
+        ${scene}
       </div>
       <div class="hall-wish"></div>
     </section>

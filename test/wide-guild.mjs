@@ -14,6 +14,12 @@ await page.route('**/api/auth/me', r => r.fulfill({ json: { user: null } }));
 await page.route('https://analytics.stephens.page/**', r => r.fulfill({ status: 204 }));
 page.setDefaultTimeout(10000);
 const shot = name => page.screenshot({ path: 'test/screenshots/wide/' + name + '.png' });
+async function roomArt(name) {
+  const image = page.locator('.hall-backdrop');
+  await image.evaluate(img => img.decode());
+  assert.equal(await image.getAttribute('src'), 'assets/sprites/scenes/guild-' + name + '.webp');
+  assert.ok(await image.isVisible());
+}
 const wait = ms => page.waitForTimeout(ms);
 const click = selector => page.locator(selector).click();
 const save = () => page.evaluate(() => JSON.parse(localStorage.getItem('clowder_save_slot_1')));
@@ -39,6 +45,7 @@ async function start(fixture) {
 }
 try {
   await start();
+  await roomArt('lean-to');
   await shot('welcome');
   await click('.first-job .panel-close');
   await shot('lean-to');
@@ -58,6 +65,7 @@ try {
   guild.furniture = ['woolen_blanket', 'scratching_post'].map((furnitureId, gridX) =>
     ({ furnitureId, room: 'sleeping', gridX, gridY: 1 }));
   await start(guild);
+  await roomArt('sleeping');
   for (const [width, height] of [[1512,828],[1366,768],[1280,720],[960,600],[1512,828]]) {
     await page.setViewportSize({ width, height });
     await wait(180);
@@ -72,17 +80,24 @@ try {
   await page.locator('.toast').waitFor({ state:'detached' });
   await shot('guildhall');
   await click('[data-room=kitchen]');
+  await roomArt('kitchen');
   await shot('kitchen');
   await click('.hall-enter');
   await page.waitForFunction(() => window.__clowderGame.scene.isActive('RoomScene'));
   await wait(400);
+  await shot('kitchen-detail');
+  assert.ok(await page.evaluate(() => window.__clowderGame.scene.getScene('RoomScene').children.list
+    .some(obj => obj.texture?.key === 'guild_kitchen' && obj.visible)));
   await canvas(50, 55);
   await page.waitForSelector('[data-room=kitchen][aria-pressed=true]');
   await click('[data-room=operations]');
+  await roomArt('operations');
   await shot('locked');
   assert.equal((await save()).fish, 182);
   await click('[data-unlock=operations]');
   await page.waitForSelector('[data-enter=operations]');
+  await roomArt('operations');
+  await shot('operations');
   assert.equal((await save()).fish, 82);
   await click('[data-room=sleeping]');
   await page.setViewportSize({ width:390, height:844 });

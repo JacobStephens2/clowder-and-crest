@@ -105,17 +105,9 @@
   .hall-tabs [aria-pressed="true"] { color:#ffd080; background:#3b291f; font-weight:bold; border-color:#d7a450; }
   .hall-interior { flex:1; position:relative; overflow:hidden; container-type:size; isolation:isolate; }
   .hall-interior img, .wish-line img { image-rendering:pixelated; }
-  .hall-stone { position:absolute; display:flex; inset:0; z-index:-1; }
-  .hall-stone span { position:relative; overflow:hidden; }
-  .hall-stone img { position:absolute; max-width:none; top:-32.29%; height:175%; }
-  .hall-stone::after {
-    content:""; position:absolute; inset:0;
-    background:linear-gradient(90deg,#140b1a25,transparent 28%,transparent 74%,#140b1a42),
-      radial-gradient(ellipse at 20% 60%,#fbb25722,transparent 34%),radial-gradient(ellipse at 80% 40%,#e6862722,transparent 38%);
-  }
-  .hall-shelter {
-    background:linear-gradient(#17091355,transparent 50%,#10071c33),url('/assets/sprites/scenes/town.png') center bottom /cover;
-    image-rendering:pixelated;
+  .hall-backdrop {
+    position:absolute; inset:0; z-index:-1; width:100%; height:100%; object-fit:cover;
+    object-position:center 62%; pointer-events:none;
   }
   .hall-enter { position:absolute; inset:0; width:100%; height:100%; background:none; border:none; cursor:pointer; }
   .hall-shop, .hall-enter span { position:absolute; top:13px; background:#241712ed; padding:9px 14px; font-size:14px; }
@@ -131,7 +123,6 @@
   .hall-assign:hover, .hall-page:hover, .hall-enter:hover span, .hall-shop:hover, .hall-recruit:hover, .wish-line button:hover {
     background:#4e3421; color:#fff2b4; border-color:#eab469;
   }
-  .hall-shelter .hall-cat { margin-top:4cqh; }
   .hall-item { position:absolute; width:min(12%,28cqh); transform:translate(-50%,-50%); pointer-events:none; }
   .hall-cat {
     position:absolute; width:min(14%,31cqh); aspect-ratio:1; background:none; border:0; cursor:pointer;
@@ -149,11 +140,12 @@
   .hall-cat:is(:hover,:focus-visible) span { border-color:#ffcd8b; background:#503219; }
   .hall-cat:hover img { filter:drop-shadow(0 0 5px #ffcb7a99); }
   .hall-locked {
-    position:absolute; inset:0; background:#160e11c9; display:flex; justify-content:center;
-    align-items:center; gap:24px; padding:16px; color:var(--paper);
+    position:absolute; inset:auto 0 0; background:#160e11ed; display:flex; justify-content:center;
+    align-items:center; gap:20px; padding:clamp(10px,4cqh,16px); color:var(--paper); border-top:var(--brass);
   }
-  .hall-locked img { width:min(22%,38cqh); }
-  .hall-locked p { color:#efd3ac; margin:10px 0; max-width:32ch; line-height:1.4; }
+  .hall-locked img { width:min(15%,28cqh); }
+  .hall-locked h2 { font-size:clamp(18px,5.5cqh,24px); }
+  .hall-locked p { color:#efd3ac; margin:5px 0 9px; line-height:1.3; font-size:clamp(14px,4cqh,16px); }
   .hall-locked button:disabled { opacity:1; background:#36281f; border-color:var(--edge); color:var(--muted); }
   #roster-desk .hall-wish #guild-wish {
     margin-top:0;
