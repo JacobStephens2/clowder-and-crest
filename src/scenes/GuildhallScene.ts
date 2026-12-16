@@ -1,3 +1,5 @@
+import { guildLayout } from '../ui/Guildhall';
+import { catsInRoom, getRooms } from '../systems/GuildRooms';
 import Phaser from 'phaser';
 import { eventBus } from '../utils/events';
 import { DPR, GAME_WIDTH, GAME_HEIGHT, BREED_COLORS } from '../utils/constants';
@@ -9,28 +11,9 @@ import { getChapterName, getNextChapterHint } from '../systems/ProgressionManage
 import { ALL_BREED_IDS } from '../utils/constants';
 const BREEDS_WITH_SPRITES = new Set(ALL_BREED_IDS as readonly string[]);
 const ROOM_WIDTH = 340;
-const ROOM_HEIGHT = 180;
-const ROOM_GAP = 16;
-const ROOM_START_Y = 120;
-
-interface RoomDef {
-  id: string;
-  name: string;
-  description: string;
-  floorColor: number;
-  wallColor: number;
-  cost: number;
-}
-
-function getRooms(chapter: number): RoomDef[] {
-  const sleepingName = chapter < 2 ? 'The Lean-To' : 'Sleeping Quarters';
-  const sleepingDesc = chapter < 2 ? 'A makeshift shelter behind the grain market' : 'Rest and recovery';
-  return [
-    { id: 'sleeping', name: sleepingName, description: sleepingDesc, floorColor: 0x2e2a25, wallColor: 0x3a3530, cost: 0 },
-    { id: 'kitchen', name: 'Kitchen & Pantry', description: 'Meals for the guild', floorColor: 0x2e2822, wallColor: 0x3a2e28, cost: 50 },
-    { id: 'operations', name: 'Operations Hall', description: 'Plan and dispatch', floorColor: 0x252e2a, wallColor: 0x2e3530, cost: 100 },
-  ];
-}
+const ROOM_HEIGHT = 154;
+const ROOM_GAP = 12;
+const ROOM_START_Y = 150;
 
 export class GuildhallScene extends Phaser.Scene {
   /** The currently-active daily wish, computed once in create() and
@@ -44,7 +27,7 @@ export class GuildhallScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor('#1c1b19');
+    this.cameras.main.setBackgroundColor('#1e1716');
     this.cameras.main.setZoom(DPR);
     this.cameras.main.centerOn(GAME_WIDTH / 2, GAME_HEIGHT / 2);
 
@@ -58,6 +41,17 @@ export class GuildhallScene extends Phaser.Scene {
       }).setOrigin(0.5);
       return;
     }
+
+    // Phaser also listens for pointer events on window, including clicks on
+    // HTML controls over the hidden mobile scene. Keep one input surface active.
+    const layout = guildLayout();
+    const syncLayout = () => {
+      this.input.enabled = !layout.matches;
+      this.cameras.main.setVisible(!layout.matches);
+    };
+    syncLayout();
+    layout.addEventListener('change', syncLayout);
+    this.events.once('shutdown', () => layout.removeEventListener('change', syncLayout));
 
     // Fade in
     this.cameras.main.fadeIn(300, 10, 9, 8);
@@ -106,20 +100,16 @@ export class GuildhallScene extends Phaser.Scene {
     eventBus.emit('show-ui');
     eventBus.emit('set-active-tab', 'guildhall');
 
-    // Guildhall building art
-    if (this.textures.exists('scene_guildhall')) {
-      const hall = this.add.sprite(GAME_WIDTH / 2, 140, 'scene_guildhall');
-      hall.texture.setFilter(Phaser.Textures.FilterMode.NEAREST);
-      hall.setScale(1.5);
-      hall.setAlpha(0.3);
-    }
+    const illustration = this.add.image(GAME_WIDTH / 2, 21, 'scene_town_dusk').setOrigin(0.5, 0);
+    illustration.setAlpha(0.36).setDisplaySize(GAME_WIDTH, 120);
+    this.add.rectangle(GAME_WIDTH / 2, 115, GAME_WIDTH, 55, 0x171316, 0.65);
 
     // Guild name header
     const chapterName = getChapterName(save.chapter);
     const hallName = save.chapter < 2 ? 'Behind the Grain Market' : 'The Guildhall';
     // Show crest next to guildhall name when established
     if (save.chapter >= 2 && this.textures.exists('crest')) {
-      const crest = this.add.sprite(GAME_WIDTH / 2 - 90, 55, 'crest');
+      const crest = this.add.sprite(GAME_WIDTH / 2 - 99, 68, 'crest');
       crest.setScale(0.25);
       crest.texture.setFilter(Phaser.Textures.FilterMode.NEAREST);
     }
@@ -129,31 +119,33 @@ export class GuildhallScene extends Phaser.Scene {
     this.add.text(GAME_WIDTH / 2, 70, hallName, {
       fontFamily: 'Georgia, serif',
       fontSize: '22px',
-      color: '#c4956a',
+      color: '#ffe6b2', resolution: DPR,
     }).setOrigin(0.5);
 
     this.add.text(GAME_WIDTH / 2, 91, `Chapter ${save.chapter}: ${chapterName}`, {
       fontFamily: 'Georgia, serif',
       fontSize: '12px',
-      color: '#6b5b3e',
+      color: '#e1b17b', resolution: DPR,
     }).setOrigin(0.5);
 
     // Chapter progress hint
-    const progressHint = getNextChapterHint(save);
+    const festival = getCurrentFestival(save.day, save);
+    const alert = festival || (save.flags.ratPlagueStarted && !save.flags.ratPlagueResolved)
+      || (save.flags.inquisitionStarted && !save.flags.inquisitionResolved);
+    const progressHint = alert ? null : getNextChapterHint(save);
     if (progressHint) {
       this.add.text(GAME_WIDTH / 2, 105, progressHint, {
         fontFamily: 'Georgia, serif',
-        fontSize: '9px',
-        color: '#6b8ea6',
+        fontSize: '11px', resolution: DPR,
+        color: '#c1c9df',
         wordWrap: { width: ROOM_WIDTH - 20 },
         align: 'center',
       }).setOrigin(0.5, 0);
     }
 
     // Festival indicator
-    const festival = getCurrentFestival(save.day);
     if (festival) {
-      const festY = 93;
+      const festY = 121;
       this.add.rectangle(GAME_WIDTH / 2, festY, ROOM_WIDTH, 20, 0x3a3520, 0.8);
       this.add.text(GAME_WIDTH / 2, festY, `\u{1F389} ${festival.name}`, {
         fontFamily: 'Georgia, serif', fontSize: '10px', color: '#dda055',
@@ -162,7 +154,7 @@ export class GuildhallScene extends Phaser.Scene {
 
     // Plague warning
     if (save.flags.ratPlagueStarted && !save.flags.ratPlagueResolved) {
-      const warningY = 95;
+      const warningY = 121;
       this.add.rectangle(GAME_WIDTH / 2, warningY, ROOM_WIDTH, 22, 0x5a2020, 0.8);
       this.add.text(GAME_WIDTH / 2, warningY, 'The Rat Plague ravages the town', {
         fontFamily: 'Georgia, serif',
@@ -173,7 +165,7 @@ export class GuildhallScene extends Phaser.Scene {
 
     // Inquisition warning
     if (save.flags.inquisitionStarted && !save.flags.inquisitionResolved) {
-      const inqY = save.flags.ratPlagueStarted && !save.flags.ratPlagueResolved ? 118 : 95;
+      const inqY = 121;
       const inqStart = Number(save.flags.inquisitionDayStarted ?? save.day);
       const inqDaysLeft = Math.max(0, 5 - (save.day - inqStart));
       this.add.rectangle(GAME_WIDTH / 2, inqY, ROOM_WIDTH, 22, 0x3a2050, 0.8);
@@ -206,7 +198,7 @@ export class GuildhallScene extends Phaser.Scene {
     // from the top of the screen, but always display them above or
     // below the rooms in the guild view / scene."
     if (activeWish) {
-      const wishY = ROOM_START_Y + 3 * (ROOM_HEIGHT + ROOM_GAP) - 10;
+      const wishY = ROOM_START_Y + 3 * (ROOM_HEIGHT + ROOM_GAP) + (save.chapter >= 5 ? 56 : 11);
       this.add.rectangle(GAME_WIDTH / 2, wishY, ROOM_WIDTH, 38, 0x2a2520, 0.85)
         .setStrokeStyle(1, 0x6b5b3e);
       this.add.text(GAME_WIDTH / 2, wishY - 8, `\u{1F4AD} ${activeWish.catName}\u2019s wish`, {
@@ -219,58 +211,44 @@ export class GuildhallScene extends Phaser.Scene {
 
     // Cellar entrance (Chapter 5+)
     if (save.chapter >= 5) {
-      const cellarY = ROOM_START_Y + 3 * (ROOM_HEIGHT + ROOM_GAP) + 10;
+      const cellarY = ROOM_START_Y + 3 * (ROOM_HEIGHT + ROOM_GAP) + 12;
       const cellarBtn = this.add.rectangle(GAME_WIDTH / 2, cellarY, ROOM_WIDTH, 40, 0x1a1818);
-      cellarBtn.setStrokeStyle(1, 0x3a3530);
+      cellarBtn.setStrokeStyle(1, 0x926648);
       cellarBtn.setInteractive({ useHandCursor: true });
       this.add.text(GAME_WIDTH / 2, cellarY, '\u{1F5DD}\u{FE0F} The Cellar — Dungeon Run', {
-        fontFamily: 'Georgia, serif', fontSize: '13px', color: '#8b7355',
+        fontFamily: 'Georgia, serif', fontSize: '14px', color: '#ebc491',
       }).setOrigin(0.5);
       cellarBtn.on('pointerover', () => cellarBtn.setFillStyle(0x2a2520));
       cellarBtn.on('pointerout', () => cellarBtn.setFillStyle(0x1a1818));
       cellarBtn.on('pointerdown', () => {
         eventBus.emit('navigate', 'DungeonRunScene');
-        this.scene.start('DungeonRunScene');
+
       });
     }
 
-    // Content height and scrolling
-    const contentHeight = 3 * (ROOM_HEIGHT + ROOM_GAP) + ROOM_START_Y + (save.chapter >= 5 ? 60 : 40);
-    const maxScroll = Math.max(0, contentHeight - GAME_HEIGHT + 120);
-
-    if (maxScroll > 0) {
-      let scrollY = 0;
-      let dragStartY = 0;
-      let scrollStart = 0;
-
-      this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
-        dragStartY = pointer.y;
-        scrollStart = scrollY;
-      });
-      this.input.on('pointermove', (pointer: Phaser.Input.Pointer) => {
-        if (!pointer.isDown) return;
-        const dy = dragStartY - pointer.y;
-        if (Math.abs(dy) > 5) {
-          scrollY = Phaser.Math.Clamp(scrollStart + dy, 0, maxScroll);
-          this.cameras.main.scrollY = scrollY;
-        }
-      });
-    }
   }
 
   private drawRooms(save: SaveData): void {
     const cx = GAME_WIDTH / 2;
-    const startY = save.flags.ratPlagueStarted && !save.flags.ratPlagueResolved ? 130 : ROOM_START_Y;
+    const startY = ROOM_START_Y;
 
     getRooms(save.chapter).forEach((room, i) => {
       const y = startY + i * (ROOM_HEIGHT + ROOM_GAP);
       const roomData = save.rooms.find((r) => r.id === room.id);
       const unlocked = roomData?.unlocked ?? false;
 
-      // Wall (darker top section)
-      this.add.rectangle(cx, y + 30, ROOM_WIDTH, 60, room.wallColor);
-      // Floor (lighter bottom section)
-      this.add.rectangle(cx, y + 90 + 30, ROOM_WIDTH, ROOM_HEIGHT - 60, room.floorColor);
+      this.add.rectangle(cx, y + ROOM_HEIGHT / 2, ROOM_WIDTH, ROOM_HEIGHT, room.floorColor);
+      const backdrop = 'guild_' + room.backdrop;
+      if (this.textures.exists(backdrop)) {
+        this.add.image(cx, y + ROOM_HEIGHT / 2, backdrop)
+          .setDisplaySize(ROOM_WIDTH, ROOM_HEIGHT).setAlpha(unlocked ? 0.92 : 0.32);
+      }
+      if (unlocked) {
+        this.add.rectangle(cx, y + 23, ROOM_WIDTH, 46, 0x140e10, 0.82);
+        this.add.rectangle(cx, y + ROOM_HEIGHT - 12, ROOM_WIDTH, 24, 0x140e10, 0.84);
+      } else {
+        this.add.rectangle(cx + 41, y + 76, 190, 118, 0x160e11, 0.82);
+      }
       // Border
       const border = this.add.rectangle(cx, y + ROOM_HEIGHT / 2, ROOM_WIDTH, ROOM_HEIGHT);
       border.setStrokeStyle(unlocked ? 2 : 1, unlocked ? 0x6b5b3e : 0x3a3530);
@@ -296,19 +274,12 @@ export class GuildhallScene extends Phaser.Scene {
         this.add.text(cx, nameY, room.name, {
           fontFamily: 'Georgia, serif',
           fontSize: '15px',
-          color: '#c4956a',
+          color: '#ffdda1', resolution: DPR,
         }).setOrigin(0.5);
         this.add.text(cx, nameY + 16, room.description, {
           fontFamily: 'Georgia, serif',
-          fontSize: '10px',
-          color: '#6b5b3e',
-        }).setOrigin(0.5);
-
-        // "Tap to enter" hint
-        this.add.text(cx, y + ROOM_HEIGHT - 10, 'Tap to enter', {
-          fontFamily: 'Georgia, serif',
-          fontSize: '9px',
-          color: '#555',
+          fontSize: '11px', resolution: DPR,
+          color: '#cdb894',
         }).setOrigin(0.5);
 
         // Wall decorations (lantern glow effects)
@@ -320,47 +291,27 @@ export class GuildhallScene extends Phaser.Scene {
         this.drawFurniture(placed, cx, y + 60, ROOM_WIDTH - 40);
 
         // Draw cats assigned to this room
-        const anyAssigned = save.cats.some((c) => c.assignedRoom);
-        let catsForRoom: typeof save.cats;
-        if (anyAssigned) {
-          catsForRoom = save.cats.filter((c) => c.assignedRoom === room.id || (!c.assignedRoom && room.id === 'sleeping'));
-        } else {
-          // Auto-distribute: spread cats across unlocked rooms
-          const unlockedRoomIds = save.rooms.filter((r) => r.unlocked).map((r) => r.id);
-          const roomIndex = unlockedRoomIds.indexOf(room.id);
-          if (roomIndex >= 0) {
-            catsForRoom = save.cats.filter((_, idx) => idx % unlockedRoomIds.length === roomIndex);
-          } else {
-            catsForRoom = [];
-          }
-        }
+        const catsForRoom = catsInRoom(save, room.id);
         if (catsForRoom.length > 0) {
-          this.drawCats({ ...save, cats: catsForRoom }, cx, y + ROOM_HEIGHT - 55);
+          this.drawCats({ ...save, cats: catsForRoom }, cx, y + ROOM_HEIGHT - 28);
         }
       } else {
-        // Locked room — visually distinct with dark overlay and lock icon
-        this.add.rectangle(cx, y + ROOM_HEIGHT / 2, ROOM_WIDTH, ROOM_HEIGHT, 0x0a0908, 0.6);
-
-        this.add.text(cx, y + ROOM_HEIGHT / 2 - 30, '\u{1F512}', {
-          fontSize: '20px',
+        const feature = room.id === 'kitchen' ? 'stone_hearth' : 'notice_board';
+        this.add.image(cx - 112, y + 72, 'furniture_' + feature).setScale(1.85);
+        const tx = cx + 41;
+        this.add.text(tx, y + 36, room.name, {
+          fontFamily: 'Georgia, serif', fontSize: '18px', resolution: DPR, color: '#efd4a6',
         }).setOrigin(0.5);
-
-        this.add.text(cx, y + ROOM_HEIGHT / 2 - 10, room.name, {
-          fontFamily: 'Georgia, serif',
-          fontSize: '15px',
-          color: '#555',
+        this.add.text(tx, y + 61, room.id === 'kitchen' ? '+1 fish each morning' : 'Daily job intel', {
+          fontFamily: 'Georgia, serif', fontSize: '13px', resolution: DPR, color: '#c5ac8a',
         }).setOrigin(0.5);
-
-        // Unlock button
         const canAfford = save.fish >= room.cost;
-        const btnY = y + ROOM_HEIGHT / 2 + 15;
-        const btn = this.add.rectangle(cx, btnY, 160, 36, canAfford ? 0x3a3530 : 0x2a2520);
-        btn.setStrokeStyle(1, canAfford ? 0x6b5b3e : 0x444444);
-
-        this.add.text(cx, btnY, `Unlock — ${room.cost} Fish`, {
-          fontFamily: 'Georgia, serif',
-          fontSize: '13px',
-          color: canAfford ? '#c4956a' : '#555',
+        const btnY = y + 103;
+        const btn = this.add.rectangle(tx, btnY, 166, 38, canAfford ? 0x385442 : 0x211916);
+        btn.setStrokeStyle(1, canAfford ? 0xa4b685 : 0x705135);
+        this.add.text(tx, btnY, canAfford ? `Unlock · ${room.cost} fish` : `Locked · ${room.cost} fish`, {
+          fontFamily: 'Georgia, serif', fontSize: '14px', resolution: DPR,
+          color: canAfford ? '#fff1c9' : '#c8a781',
         }).setOrigin(0.5);
 
         if (canAfford) {
@@ -390,14 +341,7 @@ export class GuildhallScene extends Phaser.Scene {
   }
 
   private drawFurniture(placed: { furnitureId: string; room: string; gridX: number; gridY: number }[], cx: number, y: number, width: number): void {
-    if (placed.length === 0) {
-      this.add.text(cx, y + 20, 'No furniture yet', {
-        fontFamily: 'Georgia, serif',
-        fontSize: '11px',
-        color: '#444',
-      }).setOrigin(0.5);
-      return;
-    }
+    if (!placed.length) return;
 
     const itemW = 48;
     const cols = Math.min(placed.length, Math.floor(width / (itemW + 8)));
@@ -439,17 +383,17 @@ export class GuildhallScene extends Phaser.Scene {
 
   private drawCats(save: SaveData, cx: number, baseY: number): void {
     const catCount = save.cats.length;
-    const spacing = Math.min(60, (ROOM_WIDTH - 40) / catCount);
+    const spacing = Math.min(91, (ROOM_WIDTH - 40) / catCount);
     const startX = cx - ((catCount - 1) * spacing) / 2;
 
     const moodColors: Record<string, string> = {
-      happy: '#4a8a4a',
-      content: '#8a8a4a',
-      tired: '#8a6a4a',
-      unhappy: '#8a4a4a',
+      happy: '#adeda9',
+      content: '#f8d29a',
+      tired: '#d4aa8a',
+      unhappy: '#e48879',
     };
 
-    const directions = ['south', 'east', 'west', 'north'];
+    const directions = ['east', 'west', 'south', 'north'];
 
     save.cats.forEach((cat, i) => {
       const x = startX + i * spacing;
@@ -457,8 +401,8 @@ export class GuildhallScene extends Phaser.Scene {
 
       if (BREEDS_WITH_SPRITES.has(cat.breed)) {
         const dir = directions[i % directions.length];
-        const sprite = this.add.sprite(x, y - 10, `${cat.breed}_idle_${dir}`);
-        sprite.setScale(1.5);
+        const sprite = this.add.sprite(x, y - 15, `${cat.breed}_idle_${dir}`);
+        sprite.setScale(Math.min(1.5, spacing / 52));
         sprite.texture.setFilter(Phaser.Textures.FilterMode.NEAREST);
 
         this.tweens.add({
@@ -469,11 +413,6 @@ export class GuildhallScene extends Phaser.Scene {
           repeat: -1,
           ease: 'Sine.easeInOut',
         });
-
-        // Wish thought bubble — only for the cat with the active wish.
-        if (this.activeWish && this.activeWish.catId === cat.id) {
-          this.drawWishBubble(x + 14, y - 30);
-        }
       } else {
         const color = parseInt((BREED_COLORS[cat.breed] ?? '#8B7355').replace('#', ''), 16);
         const gfx = this.add.graphics();
@@ -504,16 +443,16 @@ export class GuildhallScene extends Phaser.Scene {
           repeat: -1,
           ease: 'Sine.easeInOut',
         });
-
-        // Wish thought bubble — same affordance for the no-sprite path.
-        if (this.activeWish && this.activeWish.catId === cat.id) {
-          this.drawWishBubble(x + 14, y - 30);
-        }
       }
 
-      this.add.text(x, y + 14, cat.name, {
+      // Float the wish above the cat's ears, leaving its face visible.
+      if (this.activeWish?.catId === cat.id) this.drawWishBubble(x + 18, y - 48);
+
+      const maxLetters = Math.max(6, Math.floor(spacing / 6));
+      const name = catCount > 1 && cat.name.length > maxLetters ? cat.name.slice(0, maxLetters - 1) + '…' : cat.name;
+      this.add.text(x, y + 16, name, {
         fontFamily: 'Georgia, serif',
-        fontSize: '9px',
+        fontSize: '12px', resolution: DPR,
         color: moodColors[cat.mood] ?? '#c4956a',
       }).setOrigin(0.5);
     });

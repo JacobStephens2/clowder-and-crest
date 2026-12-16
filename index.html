@@ -20,11 +20,18 @@
   <meta property="og:image" content="https://clowder.stephens.page/favicon.png">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="stylesheet" href="/src/ui/overlay.css" />
+  <link rel="stylesheet" href="/src/ui/guildhall.css" />
+  <link rel="stylesheet" href="/src/ui/town.css" />
   <!-- Umami (self-hosted) -->
   <script defer src="https://analytics.stephens.page/script.js" data-website-id="5cb5850e-d29f-42a4-b448-b0f51dcdfef4" data-domains="clowderandcrest.com,clowder.stephens.page"></script>
   <script defer src="https://analytics.stephens.page/recorder.js" data-website-id="5cb5850e-d29f-42a4-b448-b0f51dcdfef4"></script>
 </head>
 <body>
+  <section id="town-street" aria-label="Market Square"></section>
+  <div id="guild-desks">
+    <aside id="roster-desk" class="guild-desk" aria-label="Guild and roster"></aside>
+    <aside id="jobs-desk" class="guild-desk" aria-label="Today’s jobs"></aside>
+  </div>
   <div id="game-wrapper">
     <!-- Phaser canvas renders here -->
     <div id="game-container"></div>
@@ -37,21 +44,25 @@
         <span id="status-day">Day 1</span>
         <span id="status-time">Dawn</span>
         <span id="status-chapter">Ch. 1</span>
-        <button id="status-pause" style="background:none;border:1px solid #3a3530;color:#8b7355;font-size:12px;padding:2px 6px;border-radius:3px;cursor:pointer;font-family:Georgia,serif">||</button>
+        <button id="status-pause" aria-label="Pause" style="background:none;border:1px solid #3a3530;color:#8b7355;font-size:12px;padding:2px 6px;border-radius:3px;cursor:pointer;font-family:Georgia,serif">||</button>
       </div>
 
       <!-- Bottom navigation -->
-      <nav id="bottom-bar">
+      <nav id="bottom-bar" aria-label="Game">
         <button class="nav-btn active" data-scene="guildhall">
-          <span class="nav-icon">&#127970;</span>
+          <span class="nav-icon"><img src="/assets/sprites/crest.png" alt=""></span>
           <span class="nav-label">Guild</span>
         </button>
         <button class="nav-btn" data-scene="town">
-          <span class="nav-icon">&#127963;</span>
+          <span class="nav-icon"><img src="/assets/sprites/scenes/guildhall.png" alt=""></span>
           <span class="nav-label">Town</span>
         </button>
+        <button class="nav-btn" data-scene="jobs">
+          <span class="nav-icon"><img src="/assets/sprites/furniture/notice_board.png" alt=""></span>
+          <span class="nav-label">Jobs</span>
+        </button>
         <button class="nav-btn" data-scene="cats">
-          <span class="nav-icon">&#128049;</span>
+          <span class="nav-icon"><img src="/assets/sprites/wildcat/south.png" alt=""></span>
           <span class="nav-label">Cats</span>
         </button>
         <button class="nav-btn" data-scene="menu">

@@ -12,7 +12,8 @@ const FIELD_TOP = 160;
 const FIELD_BOTTOM = 680;
 const FIELD_LEFT = 30;
 const FIELD_RIGHT = GAME_WIDTH - 30;
-const HOLE_RADIUS = 20;
+const HOLE_RADIUS = 26;
+const KEYS = 'QWEASDZXC';
 
 // Hole positions (3x3 grid)
 const HOLES: { x: number; y: number }[] = [];
@@ -145,6 +146,8 @@ export class HuntScene extends Phaser.Scene {
     this.totalSpawned = 0;
     this.finished = false;
     this.activeRats = [];
+    this.tutorialShowing = false;
+    this.comboText = null;
     this.combo = 0;
     this.comboMaxBonus = 0;
 
@@ -233,10 +236,10 @@ export class HuntScene extends Phaser.Scene {
     // many rats the player should tap" + "make the do not tap rats
     // easier to distinguish." Updated tutorial text.
     if (showMinigameTutorial(this, 'clowder_hunt_tutorial_v4', 'Hunt the Rats!',
-      `Tap the rats as they pop from their holes. The more you catch, the more stars you earn.<br><br>
-      <strong style="color:#cc6666">Red rats</strong> are poisonous — don't tap them!<br>
-      <strong style="color:#8888aa">Pale, small rats</strong> are decoys — ignore them.<br>
-      <strong style="color:#ffd700">Gold rats</strong> are worth bonus points!`,
+      `Catch the rats until time runs out. Tap a hole or use its letter key.<br><br>
+      <strong style="color:#ff9393">Red ×</strong> means poison. Let it escape.<br>
+      <strong style="color:#c3c4ef">Pale rats</strong> duck quickly. Catch them if you can.<br>
+      <strong style="color:#ffd700">Gold ★</strong> counts double. Five catches in a row earn two fish!`,
       () => { this.tutorialShowing = false; }
     )) {
       this.tutorialShowing = true;
@@ -245,7 +248,7 @@ export class HuntScene extends Phaser.Scene {
     // Job name
     const job = getJob(this.jobId);
     this.add.text(GAME_WIDTH / 2, 30, (`${job?.name ?? 'Hunt'} (${this.difficulty})`), {
-      fontFamily: 'Georgia, serif', fontSize: '16px', color: '#c4956a',
+      fontFamily: 'Georgia, serif', fontSize: '19px', color: '#ffd999', resolution: DPR,
     }).setOrigin(0.5);
 
     // HUD
@@ -253,12 +256,12 @@ export class HuntScene extends Phaser.Scene {
       fontFamily: 'Georgia, serif', fontSize: '14px', color: '#c4956a',
     }).setOrigin(0.5);
 
-    this.scoreText = this.add.text(60, 85, `Caught: ${this.score}`, {
-      fontFamily: 'Georgia, serif', fontSize: '12px', color: '#4a8a4a',
+    this.scoreText = this.add.text(60, 85, `Points: ${this.score}`, {
+      fontFamily: 'Georgia, serif', fontSize: '15px', color: '#ade4ab', resolution: DPR,
     }).setOrigin(0, 0.5);
 
     this.missText = this.add.text(GAME_WIDTH - 60, 85, `Missed: ${this.missed}/${this.maxMisses}`, {
-      fontFamily: 'Georgia, serif', fontSize: '12px', color: '#cc6666',
+      fontFamily: 'Georgia, serif', fontSize: '15px', color: '#ff9788', resolution: DPR,
     }).setOrigin(1, 0.5);
 
     // Draw field background — tint and accent vary by job location so a
@@ -270,6 +273,16 @@ export class HuntScene extends Phaser.Scene {
     const fieldGfx = this.add.graphics();
     fieldGfx.fillStyle(style.baseColor, 1);
     fieldGfx.fillRoundedRect(FIELD_LEFT - 10, FIELD_TOP - 10, FIELD_RIGHT - FIELD_LEFT + 20, FIELD_BOTTOM - FIELD_TOP + 20, 8);
+
+    fieldGfx.lineStyle(2, style.accentColor, 0.9);
+    fieldGfx.strokeRoundedRect(FIELD_LEFT - 10, FIELD_TOP - 10, FIELD_RIGHT - FIELD_LEFT + 20, FIELD_BOTTOM - FIELD_TOP + 20, 8);
+    for (let i = 1; i < 3; i++) {
+      const x = FIELD_LEFT + i * (FIELD_RIGHT - FIELD_LEFT) / 3;
+      const y = FIELD_TOP + i * (FIELD_BOTTOM - FIELD_TOP) / 3;
+      fieldGfx.lineStyle(1, style.accentColor, 0.38);
+      fieldGfx.lineBetween(x, FIELD_TOP, x, FIELD_BOTTOM);
+      fieldGfx.lineBetween(FIELD_LEFT, y, FIELD_RIGHT, y);
+    }
 
     // Draw accent dots (grass tufts, stone flecks, water glints — depends on location)
     fieldGfx.fillStyle(style.accentColor, 0.5);
@@ -289,7 +302,13 @@ export class HuntScene extends Phaser.Scene {
     }
 
     // Draw holes
-    for (const hole of HOLES) {
+    for (const [index, hole] of HOLES.entries()) {
+      if (window.matchMedia('(pointer:fine)').matches) {
+        this.add.text(hole.x, hole.y + 42, KEYS[index], {
+          fontFamily: 'monospace', fontSize: '14px', color: '#eac888', resolution: DPR,
+          backgroundColor: '#191514', padding: { x: 7, y: 3 },
+        }).setOrigin(0.5);
+      }
       const holeGfx = this.add.graphics();
       holeGfx.fillStyle(0x111111, 0.8);
       holeGfx.fillEllipse(hole.x, hole.y, HOLE_RADIUS * 2, HOLE_RADIUS * 1.2);
@@ -297,17 +316,28 @@ export class HuntScene extends Phaser.Scene {
       holeGfx.fillEllipse(hole.x, hole.y - 2, HOLE_RADIUS * 1.6, HOLE_RADIUS * 0.8);
     }
 
-    // Cat sprite in corner
-    const catColor = BREED_COLORS[this.catBreed] ?? '#8b7355';
-    const catKey = `${this.catBreed}_idle_south`;
-    if (this.textures.exists(catKey)) {
-      const cat = this.add.sprite(GAME_WIDTH / 2, FIELD_BOTTOM + 40, catKey);
-      cat.setScale(0.8);
-      cat.texture.setFilter(Phaser.Textures.FilterMode.NEAREST);
+    this.add.text(GAME_WIDTH / 2, FIELD_BOTTOM + 36, '★★  4 points, ≤ 2 misses     ★★★  6 points, ≤ 1 miss', {
+      fontFamily: 'Georgia, serif', fontSize: '13px', color: '#f9d486', resolution: DPR,
+    }).setOrigin(0.5);
+    if (this.textures.exists(`${this.catBreed}_idle_south`)) {
+      this.add.sprite(84, FIELD_BOTTOM + 90, `${this.catBreed}_idle_south`).setScale(1.4);
     }
 
+    const onKey = (e: KeyboardEvent) => {
+      if (this.finished || this.tutorialShowing || e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
+      const hole = KEYS.indexOf(e.key.toUpperCase());
+      if (hole < 0) return;
+      const rat = this.activeRats.find(r => r.holeIndex === hole && !r.caught);
+      if (rat) rat.hitZone.emit('pointerdown');
+      else this.onEmptyTap(HOLES[hole].x, HOLES[hole].y);
+    };
+    this.input.keyboard?.on('keydown', onKey);
+    this.events.once('shutdown', () => this.input.keyboard?.off('keydown', onKey));
+
     // Quit button
-    createSceneButton(this, GAME_WIDTH / 2, FIELD_BOTTOM + 70, 'Quit', () => {
+    createSceneButton(this, GAME_WIDTH / 2, FIELD_BOTTOM + 90, 'Quit', () => {
+      if (this.finished) return;
+      this.finished = true;
       this.cleanup();
       eventBus.emit('puzzle-quit', { jobId: this.jobId, catId: this.catId });
     });
@@ -342,21 +372,15 @@ export class HuntScene extends Phaser.Scene {
     // Empty-tap detection — tapping inside the field but not on a rat counts
     // as a "wasted swing" and breaks the combo. Per Pillar 1 of the design
     // doc, every action needs feedback — silent misses are the worst case.
-    this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+    this.input.on('pointerdown', (pointer: Phaser.Input.Pointer, hits: Phaser.GameObjects.GameObject[]) => {
+      // Phaser dispatches to the zone first, which removes the rat on catch.
+      // Use the original hit list to avoid treating the same tap as a miss.
+      if (hits.length) return;
       if (this.finished || this.tutorialShowing) return;
       const wx = pointer.worldX;
       const wy = pointer.worldY;
       // Inside playfield?
       if (wx < FIELD_LEFT || wx > FIELD_RIGHT || wy < FIELD_TOP || wy > FIELD_BOTTOM) return;
-      // Did the click hit any active rat's hit zone?
-      for (const rat of this.activeRats) {
-        if (!rat.gfx.active) continue;
-        const dx = wx - rat.gfx.x;
-        const dy = wy - rat.gfx.y;
-        if (dx * dx + dy * dy < (HOLE_RADIUS * 1.4) ** 2) {
-          return; // hit something — let the per-rat handler deal with it
-        }
-      }
       // Empty tap — break combo, show puff
       this.onEmptyTap(wx, wy);
     });
@@ -452,16 +476,23 @@ export class HuntScene extends Phaser.Scene {
     if (this.textures.exists('rat')) {
       const ratSprite = this.add.sprite(hole.x, hole.y - 10, 'rat');
       ratSprite.texture.setFilter(Phaser.Textures.FilterMode.NEAREST);
-      ratSprite.setScale(isGolden ? 1.2 : 1.0);
+      ratSprite.setScale(isGolden ? 1.85 : 1.55);
       if (isGolden) ratSprite.setTint(0xffd700);
-      if (isPoison) ratSprite.setTint(0xcc3333);
+      if (isPoison) ratSprite.setTint(0xff3737);
+      if (isPoison || isGolden) {
+        const sign = this.add.text(hole.x, hole.y - 45, isPoison ? '×' : '★', {
+          fontFamily: 'Georgia, serif', fontSize: '24px', resolution: DPR,
+          color: isPoison ? '#ff6251' : '#ffe063', stroke: '#241414', strokeThickness: 3,
+        }).setOrigin(0.5);
+        ratSprite.once('destroy', () => sign.destroy());
+      }
       // Per playtest (2026-04-18): "make the do not tap rats in the
       // rat hunt easier to distinguish from the to tap rats." Fake
       // rats (peek + doublepop) get a blue-grey tint + smaller scale
       // so the player can see "something's off" before tapping.
       if (isPeek || isDoublePop) {
         ratSprite.setTint(0x8888aa);
-        ratSprite.setScale(0.85);
+        ratSprite.setScale(1.12);
       }
       gfx = ratSprite;
     } else {
@@ -488,7 +519,8 @@ export class HuntScene extends Phaser.Scene {
     };
 
     // Tap to catch
-    hitZone.on('pointerdown', () => {
+    hitZone.on('pointerdown', (_pointer: Phaser.Input.Pointer, _x: number, _y: number, event?: Phaser.Types.Input.EventData) => {
+      event?.stopPropagation();
       if (rat.caught || this.finished) return;
       rat.caught = true;
 
@@ -531,7 +563,7 @@ export class HuntScene extends Phaser.Scene {
         // Successful catch — increment combo and award points
         const points = isGolden ? 2 : 1;
         this.score += points;
-        this.scoreText.setText(`Caught: ${this.score}`);
+        this.scoreText.setText(`Points: ${this.score}`);
         this.combo++;
         // Combo bonus: every 5-chain awards +2 fish (recorded for results)
         if (this.combo > 0 && this.combo % 5 === 0) {
@@ -549,7 +581,7 @@ export class HuntScene extends Phaser.Scene {
               fontFamily: 'Georgia, serif', fontSize: '11px', color: '#dda055',
             }).setOrigin(0.5);
           }
-          this.comboText.setText(`Combo x${this.combo}`);
+          this.comboText.setText(`Chain ×${this.combo}  ·  +${this.comboMaxBonus} fish`);
           this.comboText.setVisible(true);
         }
         // Throttle catch sound
@@ -596,8 +628,9 @@ export class HuntScene extends Phaser.Scene {
     });
 
     // Spawn animation: pop up
+    const fullSize = gfx.scaleX;
     gfx.setScale(0.3);
-    this.tweens.add({ targets: gfx, scaleX: 1, scaleY: 1, duration: 150, ease: 'Back.easeOut' });
+    this.tweens.add({ targets: gfx, scaleX: fullSize, scaleY: fullSize, duration: 150, ease: 'Back.easeOut' });
 
     if (isPeek) {
       // Peek rat: emerges briefly and retreats with no missed-penalty.
@@ -633,7 +666,7 @@ export class HuntScene extends Phaser.Scene {
             this.time.delayedCall(180, () => {
               if (rat.caught || this.finished) return;
               this.tweens.add({
-                targets: gfx, scaleX: 1, scaleY: 1, duration: 120,
+                targets: gfx, scaleX: fullSize, scaleY: fullSize, duration: 120,
                 ease: 'Back.easeOut',
               });
               // Second window — slightly longer than first
@@ -731,8 +764,8 @@ export class HuntScene extends Phaser.Scene {
     }).setOrigin(0.5);
 
     const summary = this.comboMaxBonus > 0
-      ? `Caught ${this.score} rat${this.score !== 1 ? 's' : ''} (+${this.comboMaxBonus} combo bonus)`
-      : `Caught ${this.score} rat${this.score !== 1 ? 's' : ''}`;
+      ? `${this.score} points (+${this.comboMaxBonus} combo bonus)`
+      : `${this.score} points`;
     this.add.text(GAME_WIDTH / 2, GAME_HEIGHT / 2 + 20, summary, {
       fontFamily: 'Georgia, serif', fontSize: '14px', color: '#8b7355',
     }).setOrigin(0.5);
@@ -740,6 +773,7 @@ export class HuntScene extends Phaser.Scene {
     this.time.delayedCall(1500, () => {
       eventBus.emit('puzzle-complete', {
         puzzleId: `hunt_${this.difficulty}`,
+        huntScore: this.score, misses: this.missed,
         moves: this.totalSpawned,
         minMoves: Math.floor(this.totalSpawned * 0.7),
         stars,

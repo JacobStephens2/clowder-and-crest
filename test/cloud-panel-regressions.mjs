@@ -286,13 +286,13 @@ test('Begin and Restart checkpoint in the chosen slot and open the guild with mu
 
   await skip.click();
   await page.waitForFunction(() => window.__clowderGame.scene.isActive('GuildhallScene'));
-  const tutorial = page.getByText(/Welcome to your guildhall/);
+  const tutorial = page.getByRole('button', { name: 'Take the first job' });
   await tutorial.waitFor();
   assert.equal(await tutorial.count(), 1);
   await page.waitForFunction(() => window.guildMusicPlaying());
 
-  const tutorialStep = page.getByText(/Welcome to your guildhall|Use the Town tab|The top bar tells|Pick jobs|Day-end matters/);
-  for (let step = 0; step < 5; step++) await tutorialStep.click();
+  await page.getByRole('button', { name: 'Dismiss invitation' }).click();
+  await tutorial.waitFor({ state: 'detached' });
   await page.locator('[data-scene="menu"]').click();
   page.once('dialog', (dialog) => dialog.accept());
   await page.locator('#menu-restart').click();

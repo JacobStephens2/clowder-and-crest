@@ -1,12 +1,14 @@
-import { ALL_BREED_IDS, BREED_COLORS, BREED_NAMES, SPECIALIZATION_IDS, type SpecializationId } from '../utils/constants';
+import { BREED_NAMES, SPECIALIZATION_IDS, type SpecializationId } from '../utils/constants';
 import { esc } from '../utils/helpers';
 import type { SaveData } from '../systems/SaveManager';
 import type { JobDef } from '../systems/JobBoard';
-import { getStatMatchScore } from '../systems/JobBoard';
+import { getJob, getStatMatchScore } from '../systems/JobBoard';
+import { getComboMultiplier } from '../systems/GameSystems';
 import { generatePuzzle, getPuzzleByDifficulty } from '../systems/PuzzleGenerator';
-import { isCatStationed } from '../systems/Economy';
-import { hasTrait } from '../systems/CatManager';
+import { approaches, destination, getApproaches, jobArt, type Approach } from '../systems/Approaches';
+import { commission, fitBonus, readyCats } from '../systems/Workday';
 import { getJobMomentLines } from '../systems/GuildFocus';
+import { portrait, sealStrip } from './GuildDesk';
 
 export interface ResultInfo {
   jobName: string;
@@ -19,6 +21,11 @@ export interface ResultInfo {
   xp: number;
   leveled: boolean;
   highlights?: string[];
+  approach?: Approach;
+  leveledStat?: string | null;
+  sealed?: boolean;
+  encore?: boolean;
+  feast?: boolean;
 }
 
 export const SPECIALIZATION_CATEGORIES: Record<SpecializationId, { name: string; desc: string; icon: string }> = {
@@ -50,7 +57,7 @@ interface JobFlowDeps {
   addJournalEntry: (save: SaveData, text: string, type: 'chapter' | 'recruit' | 'level' | 'bond' | 'event' | 'specialization' | 'reputation') => void;
   onAfterResult: () => void;
   onSpecializationChosen: () => void;
-  catsWorkedToday: Set<string>;
+  onStart: (game: Approach) => void;
 }
 
 let deps: JobFlowDeps;
@@ -63,86 +70,45 @@ function closeToTownIfNeeded(): void {
   if (!deps.overlayLayer.querySelector('.town-overlay')) deps.refreshTownOverlay();
 }
 
-function getChoiceGuidance(job: JobDef, cat: SaveData['cats'][number]): string[] {
-  // Per playtest (2026-04-18): removed verbose strategic advice lines.
-  // The game should teach through play, not lecture. Keep only the
-  // stat-match score which is functional feedback, not meta-advice.
-  const guidance: string[] = [];
-  return guidance.slice(0, 2);
+function offerHeading(job: JobDef): string {
+  return `<div class="offer-heading">
+    <img src="${jobArt(job)}" alt="">
+    <div><span class="desk-label">${destination(job)} · ${job.difficulty}</span><h2>${job.name}</h2></div>
+  </div>`;
 }
 
 export function showAssignOverlay(job: JobDef): void {
-  const gameState = deps.getGameState();
-  if (!gameState) return;
-
+  const save = deps.getGameState();
+  if (!save) return;
   const overlay = document.createElement('div');
-  overlay.className = 'assign-overlay';
-  const availableCats = gameState.cats.filter((cat) => !isCatStationed(gameState, cat.id) && !deps.catsWorkedToday.has(cat.id));
-
-  let html = `
-    <button class="panel-close" id="assign-close">&times;</button>
-    <h2>${job.name}</h2>
-    <div class="job-desc">${job.description}</div>
-    <h3>Assign a Cat</h3>
+  overlay.className = 'assign-overlay job-picker';
+  const cats = readyCats(save).sort((a,b) => getStatMatchScore(b, job) - getStatMatchScore(a, job));
+  overlay.innerHTML = `
+    <button class="panel-close" id="assign-close" aria-label="Back to jobs">×</button>
+    ${offerHeading(job)}
+    <p class="job-desc">Who’s going? · ${job.baseReward}–${job.maxReward} fish before bonuses</p>
+    ${cats.map(cat => {
+      const skill = fitBonus(job, cat);
+      const multiplier = getComboMultiplier(cat, job.category, save.day);
+      const stats = job.keyStats.map(key => `${key} ${cat.stats[key]}`).join(' · ');
+      return `<button class="assign-cat-btn" data-cat-index="${save.cats.indexOf(cat)}">
+        <img alt="" src="${portrait(save, cat)}">
+        <span><b>${esc(cat.name)}</b> · ${cat.mood}
+          <small>${stats}</small>
+          ${multiplier > 1 ? `<small>Streak · ×${multiplier.toFixed(2)} pay</small>` : ''}</span>
+        <strong>${skill ? '+' + skill + ' fish' : '›'}</strong>
+      </button>`;
+    }).join('') || '<p>All cats are busy. Recall one or end the day.</p>'}
   `;
-
-  if (availableCats.length === 0) {
-    const allStationed = gameState.cats.every((cat) => isCatStationed(gameState, cat.id));
-    const reason = allStationed ? 'All cats are stationed at jobs. Recall one first.' : 'All cats have worked today. Wait for a new day.';
-    html += `<div style="color:#888;font-size:14px;padding:12px 0">${reason}</div>`;
-  }
-
-  html += `<div style="font-size:11px;color:#6b5b3e;margin-bottom:8px">Key stats: ${job.keyStats.join(', ')}</div>`;
-  const sortedCats = availableCats.slice().sort((a, b) => getStatMatchScore(b, job) - getStatMatchScore(a, job));
-
-  for (const cat of sortedCats) {
-    const catIndex = gameState.cats.indexOf(cat);
-    const statBadges = job.keyStats.map((s) => {
-      const val = cat.stats[s];
-      const color = val >= 7 ? '#4a8a4a' : val >= 4 ? '#8a8a4a' : '#8a4a4a';
-      return `<span style="color:${color}">${s} ${val}</span>`;
-    }).join(' <span style="color:#3a3a3a">|</span> ');
-
-    const traitEffects: string[] = [];
-    if (hasTrait(cat, 'brave') && job.difficulty === 'hard') traitEffects.push('Brave +');
-    if (hasTrait(cat, 'lazy')) traitEffects.push('Lazy -');
-    if (hasTrait(cat, 'curious') && job.category === 'courier') traitEffects.push('Curious +');
-    if (hasTrait(cat, 'skittish') && job.difficulty === 'hard') traitEffects.push('Skittish -');
-    if (cat.mood === 'happy') traitEffects.push('Happy +');
-    else if (cat.mood === 'unhappy') traitEffects.push('Unhappy -');
-    else if (cat.mood === 'tired') traitEffects.push('Tired -');
-
-    const spriteImg = (ALL_BREED_IDS as readonly string[]).includes(cat.breed)
-      ? `<img src="assets/sprites/${cat.breed}/south.png" style="width:36px;height:36px;image-rendering:pixelated;border-radius:50%;background:${BREED_COLORS[cat.breed] ?? '#8b7355'}" />`
-      : `<div class="cat-avatar" style="background:${BREED_COLORS[cat.breed] ?? '#8b7355'};width:36px;height:36px;border-radius:50%;"></div>`;
-
-    const guidance = getChoiceGuidance(job, cat);
-    html += `
-      <button class="assign-cat-btn" data-cat-index="${catIndex}">
-        ${spriteImg}
-        <div style="flex:1">
-          <div style="color:#c4956a">${esc(cat.name)} <span style="font-size:11px;color:#6b5b3e">${esc(BREED_NAMES[cat.breed] ?? cat.breed)}</span>${cat.specialization && (SPECIALIZATION_IDS as readonly string[]).includes(cat.specialization) ? ` <span style="font-size:10px;color:${cat.specialization === job.category ? '#6b8ea6' : '#6b5b3e'}">${SPECIALIZATION_CATEGORIES[cat.specialization as SpecializationId].icon} ${esc(SPECIALIZATION_CATEGORIES[cat.specialization as SpecializationId].name)}</span>` : ''}</div>
-          <div style="font-size:12px">${statBadges}</div>
-          ${traitEffects.length > 0 ? `<div style="font-size:10px;color:#8b7355">${traitEffects.join(' | ')}</div>` : ''}
-          ${guidance.length > 0 ? `<div style="font-size:10px;color:#6b8ea6;margin-top:3px">${guidance.join(' ')}</div>` : ''}
-        </div>
-      </button>
-    `;
-  }
-
-  overlay.innerHTML = html;
   deps.overlayLayer.appendChild(overlay);
-
-  document.getElementById('assign-close')?.addEventListener('click', () => {
+  overlay.querySelector('#assign-close')!.addEventListener('click', () => {
     overlay.remove();
     closeToTownIfNeeded();
   });
-
-  overlay.querySelectorAll('.assign-cat-btn').forEach((btn) => {
+  overlay.querySelectorAll<HTMLButtonElement>('.assign-cat-btn').forEach(btn => {
     btn.addEventListener('click', () => {
-      const catIndex = parseInt(btn.getAttribute('data-cat-index')!, 10);
       overlay.remove();
-      showChoiceOverlay(job, catIndex);
+      showChoiceOverlay(job, Number(btn.dataset.catIndex));
     });
   });
 }
@@ -152,91 +118,34 @@ export function showChoiceOverlay(job: JobDef, catIndex: number): void {
   if (!gameState) return;
   const cat = gameState.cats[catIndex];
   const match = getStatMatchScore(cat, job);
-  const dailyEarning = Math.max(1, Math.floor(job.baseReward * 0.5 + job.baseReward * match * 0.5));
+  const skill = fitBonus(job, cat);
+  const standardRate = getJob(job.id)!.baseReward;
+  const dailyEarning = Math.max(1, Math.floor(standardRate * 0.5 + standardRate * match * 0.5));
   const overlay = document.createElement('div');
-  overlay.className = 'assign-overlay';
-
-  const guidance = getChoiceGuidance(job, cat);
-  const momentLines = getJobMomentLines(gameState, job, cat);
-  const guidanceHtml = guidance.map((line) => `<div style="font-size:11px;color:#6b8ea6;margin-top:4px;text-align:center">${line}</div>`).join('');
-  const momentHtml = momentLines.length > 0
-    ? `<div style="margin-top:10px;padding:8px 10px;border:1px solid #3a3530;border-radius:6px;background:rgba(24,22,19,0.55)">
-        <div style="font-size:10px;color:#c4956a;text-align:center;margin-bottom:4px">Why This Matters Today</div>
-        ${momentLines.map((line) => `<div style="font-size:10px;color:#8b7355;margin-top:3px;text-align:center">${esc(line)}</div>`).join('')}
-      </div>`
-    : '';
-
+  overlay.className = 'assign-overlay job-picker';
+  const request = commission(gameState);
+  const target = request?.job.id === job.id ? request.game : null;
+  const moment = getJobMomentLines(gameState, job, cat)[0];
+  const games = getApproaches(job, gameState.chapter);
   overlay.innerHTML = `
-    <button class="panel-close" id="choice-close">&times;</button>
-    <h2>${job.name}</h2>
-    <div class="job-desc">${esc(cat.name)} the ${esc(BREED_NAMES[cat.breed] ?? cat.breed)} is ready.</div>
-    <div style="font-size:12px;color:${job.difficulty === 'hard' ? '#cc6666' : job.difficulty === 'medium' ? '#dda055' : '#4a8a4a'};margin-bottom:4px;text-align:center;text-transform:capitalize">${job.difficulty} difficulty</div>
-    <div style="font-size:11px;color:#6b5b3e;margin-bottom:8px;text-align:center">Choose your approach:</div>
-    ${guidanceHtml}
-    ${momentHtml}
-    <div class="assign-choice" style="display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-top:10px">
-      ${(() => {
-        const ch = gameState.chapter ?? 1;
-        const opts: string[] = [];
-        const add = (game: string, label: string, minChapter: number) => {
-          if (ch >= minChapter) opts.push(`<button class="btn-puzzle minigame-btn" data-game="${game}" style="flex:1;min-width:140px">${label}</button>`);
-        };
-        // Minigame unlock cadence — 3 new types per chapter for Ch.1-5,
-        // then 0 for Ch.6-7 (narrative climax, no new mechanics). All
-        // 15 minigames are available by the time the guild is established.
-        //   Ch.1 — chase, hunt, sokoban (3)
-        //   Ch.2 — courier_run, fishing, scent_trail (3)
-        //   Ch.3 — roof_scout, patrol, brawl (3)
-        //   Ch.4 — ritual, nonogram, puzzle (3)
-        //   Ch.5 — pounce, heist, stealth (3)
-        //   Ch.6 — (0)
-        //   Ch.7 — (0)
-        switch (job.category) {
-          case 'pest_control':
-            add('chase', '\u{1F400} Chase', 1);
-            add('hunt', '\u{1F3AF} Hunt', 1);
-            break;
-          case 'courier':
-            add('sokoban', '\u{1F4E6} Navigate', 1);
-            add('courier_run', '\u{1F3C3} Sprint', 1);
-            add('roof_scout', '\u{1F3D8}\u{FE0F} Rooftops', 3);
-            add('puzzle', '\u{1F9E9} Slide Blocks', 4);
-            break;
-          case 'guard':
-            add('patrol', '\u{1F56F}\u{FE0F} Patrol', 3);
-            add('brawl', '\u{2694}\u{FE0F} Fight', 3);
-            add('pounce', '\u{1F43E} Pounce', 5);
-            break;
-          case 'sacred':
-            add('fishing', '\u{1F3A3} Vigil', 2);
-            add('ritual', '\u{1F56F}\u{FE0F} Ritual', 4);
-            add('nonogram', '\u{1F4DC} Read Signs', 4);
-            break;
-          case 'detection':
-            add('chase', '\u{1F400} Follow', 1);
-            add('scent_trail', '\u{1F43E} Track', 2);
-            add('stealth', '\u{1F43E} Stalk', 5);
-            break;
-          case 'shadow':
-            add('heist', '\u{1F510} Pick Lock', 5);
-            add('stealth', '\u{1F43E} Sneak', 5);
-            add('nonogram', '\u{1F4DC} Crack Code', 4);
-            break;
-        }
-        // Per playtest (2026-04-18): "ensure each job always has at
-        // least two approaches / two game options to fulfill it."
-        if (opts.length === 0) {
-          add('chase', '\u{1F400} Chase', 1);
-          add('hunt', '\u{1F3AF} Hunt', 1);
-        } else if (opts.length === 1) {
-          // Add a second option from the closest available category
-          if (!opts[0].includes('Chase')) add('chase', '\u{1F400} Chase', 1);
-          else add('hunt', '\u{1F3AF} Hunt', 1);
-        }
-        return opts.join('\n');
-      })()}
+    <button class="panel-close" id="choice-close" aria-label="Back to jobs">×</button>
+    ${offerHeading(job)}
+    <div class="job-lead"><img alt="" src="${portrait(gameState, cat)}">
+      <div><b>${esc(cat.name)}</b> · Lv. ${cat.level} ${esc(BREED_NAMES[cat.breed])}
+        <small>${job.baseReward}–${job.maxReward} fish base${skill ? ' · +' + skill + ' skill' : ''}</small>
+        ${readyCats(gameState).length > 1 ? '<button id="change-cat">Switch cat</button>' : ''}
+      </div>
     </div>
-    <div style="margin-top:16px;padding-top:12px;border-top:1px solid #3a3530">
+    ${moment ? `<p class="job-note">${esc(moment)}</p>` : ''}
+    <div class="assign-choice">
+      ${games.map(game => `<button class="btn-puzzle minigame-btn ${game === target ? 'featured' : ''}" data-game="${game}">
+        <strong>${approaches[game][0]}${game === target ? ' <span>◆ Seal</span>' : ''}</strong>
+        <small>${approaches[game][1]}</small>
+      </button>`).join('')}
+    </div>
+    ${target ? '<p class="job-note">Earn two stars on the marked game for an extra job today.</p>' : ''}
+    ${gameState.totalJobsCompleted === 0 ? '<p class="job-note">First job · Free retries until you win.</p>' : ''}
+    <div class="job-station">
       ${cat.level >= 2
         ? `<button class="btn-station" id="btn-do-station">Station Here (~${dailyEarning} fish/day)</button>
            <div style="font-size:11px;color:#6b5b3e;margin-top:6px;text-align:center">Stationing trades today's active reward for steadier income. Rotate after 5 days for best returns.</div>`
@@ -251,7 +160,13 @@ export function showChoiceOverlay(job: JobDef, catIndex: number): void {
     closeToTownIfNeeded();
   });
 
-  const startMinigame = (gameType: string) => {
+  overlay.querySelector('#change-cat')?.addEventListener('click', () => {
+    overlay.remove();
+    showAssignOverlay(job);
+  });
+
+  const startMinigame = (gameType: Approach) => {
+    deps.onStart(gameType);
     overlay.remove();
     deps.overlayLayer.querySelectorAll('.town-overlay, .assign-overlay').forEach((el) => el.remove());
     // Each minigame has its own dedicated track in the shared-leitmotif
@@ -317,7 +232,7 @@ export function showChoiceOverlay(job: JobDef, catIndex: number): void {
   };
 
   overlay.querySelectorAll('.minigame-btn').forEach((btn) => {
-    btn.addEventListener('click', () => startMinigame(btn.getAttribute('data-game') ?? 'puzzle'));
+    btn.addEventListener('click', () => startMinigame(btn.getAttribute('data-game') as Approach));
   });
 
   document.getElementById('btn-do-station')?.addEventListener('click', () => {
@@ -383,6 +298,8 @@ export function showPracticeResultOverlay(opts: {
   stars: number;
   jobName?: string;
   outcome: 'win' | 'quit';
+  onReplay?: () => void;
+  best?: number;
   onContinue: () => void;
 }): void {
   // Tear down any old result overlays so we never stack two on the
@@ -407,9 +324,15 @@ export function showPracticeResultOverlay(opts: {
       ${opts.jobName ? `<strong>${esc(opts.jobName)}</strong><br>` : ''}
       <span style="color:#8b7355;font-size:12px">${sub}</span>
     </div>
+    ${opts.best ? `<div class="job-note">Best on this device · ${'★'.repeat(opts.best)}</div>` : ''}
+    ${opts.onReplay ? '<button id="practice-replay">Play again</button>' : ''}
     <button id="practice-continue">Back to Day of Rest</button>
   `;
   deps.overlayLayer.appendChild(overlay);
+  overlay.querySelector('#practice-replay')?.addEventListener('click', () => {
+    overlay.remove();
+    opts.onReplay?.();
+  });
   document.getElementById('practice-continue')?.addEventListener('click', () => {
     overlay.remove();
     opts.onContinue();
@@ -420,35 +343,33 @@ export function showResultOverlay(info: ResultInfo): void {
   const gameState = deps.getGameState();
   const overlay = document.createElement('div');
   overlay.className = 'result-overlay';
-  const starsStr = '&#11088;'.repeat(info.stars) + '&#9734;'.repeat(3 - info.stars);
-  const movesStr = info.moves != null ? `<br>Moves: ${info.moves} (target: ${info.minMoves})` : '';
-  // Per playtest (2026-04-18): removed the "Perfect clears snowball"
-  // and "Keep repeating... specialization" lecture lines. The game
-  // should teach through play, not text. Keep only the fish balance.
-  const strategicReads = [
-    gameState ? `Guild balance: ${gameState.fish} fish.` : '',
-  ].filter(Boolean).map((line) => `<div style="font-size:11px;color:#6b8ea6;margin-top:4px">${line}</div>`).join('');
-  const highlightHtml = (info.highlights ?? []).slice(0, 3).map((line) =>
-    `<div style="font-size:10px;color:#c4956a;margin-top:4px">${esc(line)}</div>`
-  ).join('');
-
+  const cat = gameState?.cats.find(c => c.id === info.catId);
+  const showMoves = info.approach === 'puzzle' || info.approach === 'sokoban';
+  const highlightHtml = (info.highlights ?? []).map(line => `<p class="job-note">${esc(line)}</p>`).join('');
+  const title = info.stars === 3 ? 'Perfect!' : 'Job complete';
+  overlay.className = 'result-overlay job-result';
   deps.playSfx('victory');
   deps.trackEvent('job_completed', { stars: info.stars, reward: info.reward, job: info.jobName });
   if (info.stars === 3) deps.playSfx('chapter', 0.3);
 
   overlay.innerHTML = `
-    <h2>${info.stars === 3 ? '\u2728 Perfect! \u2728' : 'Puzzle Solved!'}</h2>
-    ${starsStr ? `<div class="result-stars">${starsStr}</div>` : ''}
+    ${cat && gameState ? `<img class="victor" alt="" src="${portrait(gameState, cat, 'happy')}">` : ''}
+    <div class="result-stars" aria-label="${info.stars} stars">${[1,2,3].map(i => `<span>${i <= info.stars ? '★' : '☆'}</span>`).join('')}</div>
+    <h2>${title}</h2>
     <div class="result-details">
-      <strong>${esc(info.jobName)}</strong><br>
-      ${esc(info.catName)} earned <span class="fish-earned">+${info.reward} Fish</span>
-      ${movesStr}
-      <br>+${info.xp} XP
+      <strong>${esc(info.catName)}</strong> · ${esc(info.jobName)}
+      ${showMoves ? `<br>${info.moves} moves · Target ${info.minMoves}` : ''}
+      <div class="fish-earned">+${info.reward} fish · +${info.xp} XP</div>
+      ${cat && cat.level < 5 ? `<progress value="${cat.xp}" max="${cat.level * 100}"></progress><small>${cat.xp} / ${cat.level * 100} XP to level ${cat.level + 1}</small>` : ''}
+      ${info.leveled ? `<b>Level ${cat?.level} · ${esc(info.leveledStat ?? 'stat')} +1</b>` : ''}
     </div>
-    ${info.leveled ? `<div style="color:#dda055;font-size:18px;margin-bottom:12px;animation:fadeSlideIn 0.5s ease">\u2B50 LEVEL UP! \u2B50<br><span style="font-size:13px">${esc(info.catName)} is now stronger.</span></div>` : ''}
-    ${highlightHtml ? `<div style="margin:10px 0 4px;padding:8px 10px;border:1px solid #3a3530;border-radius:6px;background:rgba(24,22,19,0.55)">${highlightHtml}</div>` : ''}
-    ${strategicReads}
-    <div style="font-size:12px;color:#6b5b3e;margin:16px 0">Balance: ${gameState?.fish ?? 0} fish</div>
+    ${info.sealed && gameState ? `<div class="commission">
+      <div><strong>Guild seal earned</strong>${sealStrip(gameState)}</div>
+      <p>${info.feast ? 'The town will cover tonight’s upkeep. Feast for everyone!' : 'Collect three seals for a guild feast.'}</p>
+      ${info.encore ? `<p><b>Encore! ${esc(info.catName)} can work again today.</b></p>` : ''}
+    </div>` : ''}
+    ${highlightHtml}
+    <div class="job-note">Guild balance · ${gameState?.fish ?? 0} fish</div>
     <button id="result-continue">Continue</button>
   `;
 

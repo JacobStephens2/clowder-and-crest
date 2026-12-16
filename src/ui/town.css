@@ -1,0 +1,167 @@
+#town-street { display:none; }
+
+@media (min-width:960px) and (min-height:600px) {
+  body.in-square {
+    --street-foot:clamp(86px,13.5vh,125px);
+    --street-pad:clamp(16px,4vh,42px);
+    --note-width:clamp(230px,22vw,330px);
+    --sign:#291c16f2;
+    --lit:#ffcc70;
+  }
+  body.in-square::before { background:#201718; }
+  body.in-square #town-street {
+    display:block; position:fixed; inset:var(--mast) 0 calc(var(--street-foot) + var(--street-pad));
+    color:#ffebcb; isolation:isolate; cursor:crosshair; container-type:size;
+  }
+  #town-street::before {
+    content:""; position:absolute; inset:0 0 calc(-.5 * var(--street-foot)); z-index:-1; image-rendering:pixelated;
+    background:linear-gradient(#06060b55,transparent 43%,#0a061282 93%),url('/assets/sprites/scenes/town.png') center bottom /cover;
+    transition:filter 2s;
+  }
+  #town-street:is([data-phase=Morning],[data-phase=Midday])::before { filter:brightness(1.24) saturate(1.13); }
+  #town-street:is([data-phase=Afternoon],[data-phase=Dusk])::before { filter:sepia(.36) saturate(1.42); }
+  #town-street[data-phase=Night]::before { filter:brightness(.8) saturate(1.35); }
+  .street-heading {
+    position:absolute; left:4%; top:7%; pointer-events:none; text-shadow:0 2px 7px #09020a;
+  }
+  .street-heading .desk-label { color:#ffca85; font-size:11px; letter-spacing:.17em; }
+  .street-heading h1 { font-size:clamp(30px,4.6vh,54px); line-height:1.08; margin-top:3px; letter-spacing:-.02em; }
+  #town-street button, .square-jobs {
+    cursor:pointer; background:transparent; border:0; font:inherit; color:inherit;
+  }
+  #town-street button[data-door] {
+    padding:.55em 1.14em; color:#ffe2af; background:var(--sign); font-size:clamp(15px,1.15vw,19px);
+    border:1px solid #c68d4c; box-shadow:0 4px 14px #090506c2;
+  }
+  .street-routes {
+    position:absolute; display:flex; top:8%; left:49.5%; transform:translateX(-50%);
+    border:var(--brass); background:var(--sign); box-shadow:0 3px 12px #12060880;
+  }
+  #town-street .street-routes button[data-door] {
+    border:0; background:none; box-shadow:none; white-space:nowrap;
+    font-size:clamp(13px,1vw,17px); padding:10px clamp(10px,1.2vw,22px);
+  }
+  #town-street .street-routes button[data-door] + button[data-door] { border-left:var(--brass); }
+  .street-routes small {
+    display:inline-block; color:#271707; background:#ffce74; font:bold .88em Georgia,serif;
+    min-width:1.3em; line-height:1.3; border-radius:50%; margin-left:2px;
+  }
+  .street-guide { width:47%; font-size:clamp(14px,1.1vw,18px); }
+  .street-guide span { display:block; margin-top:6px; font-size:.9em; color:var(--muted); }
+  .street-doors button {
+    position:absolute; left:var(--door); transform:translateX(-50%); top:31%;
+  }
+  .street-doors [data-door=market] { top:46%; }
+  .street-doors [data-door=mill] { top:36%; }
+  .street-doors [data-door=tavern] { top:45%; }
+  .street-doors button::after {
+    content:""; width:9px; height:9px; position:absolute; top:calc(100% + 9px); left:calc(50% - 4px);
+    transform:rotate(45deg); background:#ffd07b; box-shadow:0 0 12px 4px #ff9e38bd; pointer-events:none;
+  }
+  #town-street button[data-door]:is(:hover,:focus-visible,.destination) {
+    color:#fff2bd; background:#63371b; border-color:#ffda87; box-shadow:0 0 18px #ffb95b6e;
+  }
+  .street-cat, .street-merchant {
+    position:absolute; transform:translate(-50%,-86%); text-align:center;
+    width:min(8vw,17cqh); aspect-ratio:1.32; border-radius:40%; z-index:1;
+  }
+  .street-player { pointer-events:none; z-index:2; }
+  #town-street img { image-rendering:pixelated; pointer-events:none; }
+  .street-cat img {
+    position:absolute; width:158%; left:-29%; top:50%; transform:translateY(-50%); filter:drop-shadow(0 5px 1px #0b051577);
+  }
+  .street-cat span, .street-merchant span {
+    position:absolute; top:107%; left:50%; transform:translateX(-50%); display:block;
+    color:#ffe4a7; background:#211414f5; border:1px solid #815e3c; box-shadow:0 2px 9px #10050982;
+    white-space:nowrap; border-radius:3px; padding:4px 10px; font-size:clamp(13px,1vw,16px);
+    max-width:13vw; overflow:hidden; text-overflow:ellipsis;
+  }
+  .street-player span { border-color:#edb65c; }
+  .street-player::before, .street-stray::before {
+    position:absolute; top:-23%; left:50%; content:'◆'; color:var(--lit); font-size:15px;
+    text-shadow:0 1px 5px #0d0503; transform:translateX(-50%); z-index:1;
+  }
+  .street-stray::before {
+    top:-36%; content:'?'; font:bold clamp(16px,1.2vw,22px) Georgia,serif; background:var(--sign);
+    color:#ffe1a1; padding:0 6px; border-radius:50%; border:1px solid var(--lit);
+  }
+  .street-stray span { max-width:18vw; color:#ffe4a7; }
+  .street-merchant { left:28.5%; top:68%; width:min(7vw,11cqh); }
+  .street-merchant img { position:absolute; inset:-24% 0 auto; width:100%; }
+  .street-merchant span { top:99%; padding:3px 7px; }
+  #town-street button:is(:hover,:focus-visible) img { filter:drop-shadow(0 0 5px #ffc467b5); }
+  #town-street button:is(:hover,:focus-visible) span { color:#fff8d7; background:#5e391f; border-color:var(--lit); }
+  .street-walking:not(:empty) {
+    position:absolute; left:39%; top:21%; transform:translateX(-50%); background:#191019df;
+    border:var(--brass); color:#ffe1a4; padding:7px 17px; pointer-events:none; text-align:center;
+  }
+  .street-rat { position:absolute; top:84%; pointer-events:none; }
+  .street-rat img { width:min(5vw,54px); }
+  body.in-square #jobs-desk, body.in-square #roster-desk {
+    position:fixed; transform:none; padding:0; overflow:visible; width:auto; max-height:none;
+    background:none; border:none; box-shadow:none; left:3%; right:3%; top:auto; bottom:var(--street-pad);
+  }
+  body.in-square #jobs-desk {
+    top:calc(var(--mast) + 5vh); right:3%; bottom:auto; left:auto; width:var(--note-width);
+  }
+  .square-note {
+    background:#241a18fa; border:var(--brass); box-shadow:var(--frame); padding:clamp(19px,1.75vw,28px);
+    max-height:52vh; overflow-y:auto; scrollbar-width:thin;
+  }
+  .square-note .desk-label { display:flex; align-items:center; gap:10px; font-size:clamp(10px,.74vw,12px); }
+  .square-note .seal-strip { gap:3px; }
+  .square-note .seal-strip span { width:19px; line-height:17px; font-size:10px; }
+  #jobs-desk .square-note h2 { font-size:clamp(22px,1.85vw,30px); font-weight:bold; color:#ffebcb; margin:14px 0; }
+  .square-note p { font-size:clamp(14px,1.12vw,18px); color:#e4c6a6; line-height:1.46; }
+  .square-note b { color:#ffda93; }
+  .square-note .desk-action { margin-top:20px; font-size:16px; font-weight:bold; }
+  .square-jobs { display:block; text-align:center; width:100%; color:#ffedc3; padding:15px 3px 3px; }
+  .square-jobs:hover { color:#ffcb7f; text-decoration:underline; }
+  .square-crew { height:var(--street-foot); }
+  .square-crew .desk-roster { flex:1; grid-auto-columns:min(33.333%,clamp(176px,16vw,270px)); }
+  .square-crew:has(.hall-page) .desk-roster { grid-auto-columns:33.333%; }
+  .square-crew .hall-wish { max-width:34vw; }
+  #roster-desk .square-crew .hall-wish #guild-wish { background:none !important; border:none !important; }
+  #roster-desk .square-crew #guild-wish .wish-line { flex-wrap:nowrap; gap:9px; }
+  .square-crew .wish-copy strong { display:block; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
+  .square-crew .wish-line img { width:38px; }
+  .square-crew .wish-line button { font-size:14px; }
+  .square-crew .desk-action { margin:0; width:auto; padding:12px 19px; white-space:nowrap; font-weight:bold; }
+  body.in-square #overlay-layer > .town-overlay {
+    bottom:0; border-inline:var(--brass); box-shadow:0 12px 72px #080302b3;
+  }
+  body.in-square #overlay-layer > .place-board {
+    top:50%; transform:translateY(-50%); height:max-content; max-height:92%; border:var(--brass);
+  }
+  body.in-square #overlay-layer > .toast { top:15%; }
+  body.in-square.desk-blocked #town-street:not(:has(.destination)) { filter:brightness(.56); }
+}
+@media (min-width:960px) and (min-height:600px) and ((max-width:1199px) or (max-height:700px)) {
+  .square-note { padding:15px; font-size:14px; }
+  .square-note p { line-height:1.33; font-size:14px; }
+  #jobs-desk .square-note h2 { font-size:21px; margin:8px 0; }
+  .square-note .desk-action { padding:9px; margin-top:12px; font-size:14px; }
+  .square-jobs { padding-top:10px; }
+  .square-crew .hall-wish { max-width:33vw; }
+  .square-crew .wish-copy { font-size:13px; }
+  .square-crew .wish-copy small { font-size:12px; }
+  .square-crew:has(.hall-page) .desk-roster { grid-auto-columns:50%; }
+  .square-crew .wish-line img { display:none; }
+  .square-crew .wish-line button { padding:6px 8px; font-size:13px; }
+  #roster-desk .square-crew .hall-wish #guild-wish { padding:0 4px !important; }
+  .square-crew .desk-action { padding:10px; }
+  #town-street button[data-door] { padding:7px 11px; }
+  .street-stray span { padding-inline:5px; }
+  .street-doors [data-door=tavern] { left:min(69%,calc(97% - var(--note-width) - 72px)); }
+  .street-doors [data-door=mill] { left:51%; }
+  .street-routes small { font-size:12px; }
+  .street-heading h1 { font-size:27px; }
+  .street-routes { left:48%; }
+  #town-street .street-routes button[data-door] { font-size:13px; padding:10px 8px; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  @keyframes skitter { 0%,40% { transform:translate(0); } 58%,100% { transform:translate(13vw,-3vh); } }
+  .street-rat { animation:skitter 4.6s ease-in-out alternate infinite; }
+  .street-cat:not(.street-player) img { animation:street-idle 3.8s ease-in-out infinite; }
+  @keyframes street-idle { 50% { transform:translateY(-53%); } }
+}

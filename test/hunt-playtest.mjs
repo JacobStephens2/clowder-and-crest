@@ -87,6 +87,10 @@ async function main() {
     deviceScaleFactor: 2,
   });
   const page = await ctx.newPage();
+  // Local gameplay tests run without the optional cloud server.
+  if (['localhost', '127.0.0.1'].includes(new URL(BASE).hostname)) {
+    await page.route('**/api/auth/me', route => route.fulfill({ json: { user: null } }));
+  }
 
   const consoleErrors = [];
   page.on('console', (msg) => {
@@ -101,15 +105,14 @@ async function main() {
 
   try {
     // 1. Boot with test save and skip tutorials
-    await page.goto(BASE, { waitUntil: 'domcontentloaded' });
     const save = fs.readFileSync(SAVE_PATH, 'utf-8');
-    await page.evaluate((s) => {
+    await page.addInitScript((s) => {
       localStorage.setItem('clowder_save_slot_1', s);
       localStorage.setItem('clowder_save', s);
-      localStorage.setItem('clowder_hunt_tutorial_v2', '1');
+      localStorage.setItem('clowder_hunt_tutorial_v4', '1');
       localStorage.setItem('clowder_tutorial_shown', '1');
     }, save);
-    await page.reload({ waitUntil: 'networkidle' });
+    await page.goto(BASE, { waitUntil: 'networkidle' });
     await wait(4500);
 
     // 2. Launch HuntScene directly via debug hook
