@@ -1,3 +1,4 @@
+import { getRooms } from './systems/GuildRooms';
 import Phaser from 'phaser';
 import { BootScene } from './scenes/BootScene';
 import { TitleScene } from './scenes/TitleScene';
@@ -840,8 +841,8 @@ eventBus.on('unlock-room', (roomId: string) => {
   const room = gameState.rooms.find((r) => r.id === roomId);
   if (!room || room.unlocked) return;
 
-  const costs: Record<string, number> = { kitchen: 50, operations: 100 };
-  const cost = costs[roomId] ?? 0;
+  const cost = getRooms(gameState.chapter).find(r => r.id === roomId)?.cost;
+  if (cost === undefined) return;
 
   if (spendFish(gameState, cost)) {
     room.unlocked = true;

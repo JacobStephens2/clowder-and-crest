@@ -1,3 +1,4 @@
+import { catsInRoom, getRooms } from '../systems/GuildRooms';
 import Phaser from 'phaser';
 import { eventBus } from '../utils/events';
 import { DPR, GAME_WIDTH, GAME_HEIGHT, BREED_COLORS } from '../utils/constants';
@@ -12,25 +13,6 @@ const ROOM_WIDTH = 340;
 const ROOM_HEIGHT = 154;
 const ROOM_GAP = 12;
 const ROOM_START_Y = 150;
-
-interface RoomDef {
-  id: string;
-  name: string;
-  description: string;
-  floorColor: number;
-  wallColor: number;
-  cost: number;
-}
-
-function getRooms(chapter: number): RoomDef[] {
-  const sleepingName = chapter < 2 ? 'The Lean-To' : 'Sleeping Quarters';
-  const sleepingDesc = chapter < 2 ? 'A makeshift shelter behind the grain market' : 'Rest and recovery';
-  return [
-    { id: 'sleeping', name: sleepingName, description: sleepingDesc, floorColor: 0x2e2a25, wallColor: 0x3a3530, cost: 0 },
-    { id: 'kitchen', name: 'Kitchen & Pantry', description: 'Meals for the guild', floorColor: 0x2e2822, wallColor: 0x3a2e28, cost: 50 },
-    { id: 'operations', name: 'Operations Hall', description: 'Plan and dispatch', floorColor: 0x252e2a, wallColor: 0x2e3530, cost: 100 },
-  ];
-}
 
 export class GuildhallScene extends Phaser.Scene {
   /** The currently-active daily wish, computed once in create() and
@@ -302,20 +284,7 @@ export class GuildhallScene extends Phaser.Scene {
         this.drawFurniture(placed, cx, y + 60, ROOM_WIDTH - 40);
 
         // Draw cats assigned to this room
-        const anyAssigned = save.cats.some((c) => c.assignedRoom);
-        let catsForRoom: typeof save.cats;
-        if (anyAssigned) {
-          catsForRoom = save.cats.filter((c) => c.assignedRoom === room.id || (!c.assignedRoom && room.id === 'sleeping'));
-        } else {
-          // Auto-distribute: spread cats across unlocked rooms
-          const unlockedRoomIds = save.rooms.filter((r) => r.unlocked).map((r) => r.id);
-          const roomIndex = unlockedRoomIds.indexOf(room.id);
-          if (roomIndex >= 0) {
-            catsForRoom = save.cats.filter((_, idx) => idx % unlockedRoomIds.length === roomIndex);
-          } else {
-            catsForRoom = [];
-          }
-        }
+        const catsForRoom = catsInRoom(save, room.id);
         if (catsForRoom.length > 0) {
           this.drawCats({ ...save, cats: catsForRoom }, cx, y + ROOM_HEIGHT - 28);
         }

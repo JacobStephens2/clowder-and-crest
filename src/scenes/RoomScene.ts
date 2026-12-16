@@ -1,3 +1,4 @@
+import { catsInRoom } from '../systems/GuildRooms';
 import Phaser from 'phaser';
 import { eventBus } from '../utils/events';
 import { DPR, GAME_WIDTH, GAME_HEIGHT, BREED_COLORS, BREED_NAMES } from '../utils/constants';
@@ -676,20 +677,7 @@ export class RoomScene extends Phaser.Scene {
   private drawCats(save: SaveData): void {
     // Filter: only cats assigned to this room (or auto-distributed) + always include player cat
     // Exclude stationed cats entirely — they're away at their jobs
-    const anyAssigned = save.cats.some((c) => c.assignedRoom);
-    let roomCats: typeof save.cats;
-    if (anyAssigned) {
-      roomCats = save.cats.filter((c) =>
-        c.assignedRoom === this.roomId || (!c.assignedRoom && this.roomId === 'sleeping') || c.id === 'player_wildcat'
-      );
-    } else {
-      // Auto-distribute across unlocked rooms, but always include player
-      const unlockedRoomIds = save.rooms.filter((r) => r.unlocked).map((r) => r.id);
-      const roomIndex = unlockedRoomIds.indexOf(this.roomId);
-      roomCats = save.cats.filter((c, idx) =>
-        c.id === 'player_wildcat' || (roomIndex >= 0 && idx % unlockedRoomIds.length === roomIndex)
-      );
-    }
+    const roomCats = catsInRoom(save, this.roomId, true);
     // Remove stationed cats — they are away
     const cats = roomCats.filter((c) => !isCatStationed(save, c.id));
     if (cats.length === 0) return;
