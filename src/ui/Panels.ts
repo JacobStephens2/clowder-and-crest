@@ -1,4 +1,5 @@
 import type { SaveData } from '../systems/SaveManager';
+import allItems from '../data/furniture.json';
 import { BREED_COLORS, BREED_NAMES, STAT_NAMES, ALL_BREED_IDS, SPECIALIZATION_IDS, type SpecializationId } from '../utils/constants';
 import { esc } from '../utils/helpers';
 import { getJob } from '../systems/JobBoard';
@@ -58,7 +59,7 @@ export function initPanels(d: PanelDeps): void {
 
 // ──── Cat Panel ────
 
-export function showCatPanel(): void {
+export function showCatPanel(focusCat?: string): void {
   const gameState = deps.getGameState();
   if (!gameState) return;
 
@@ -171,6 +172,16 @@ export function showCatPanel(): void {
 
   panel.innerHTML = html;
   deps.overlayLayer.appendChild(panel);
+
+  if (focusCat) {
+    const card = Array.from(panel.querySelectorAll<HTMLElement>('.cat-card')).find(c => c.dataset.catId === focusCat);
+    if (card) {
+      card.tabIndex = -1;
+      card.focus({ preventScroll: true });
+      card.scrollIntoView({ block: 'center' });
+      card.classList.add('selected-cat');
+    }
+  }
 
   document.getElementById('cats-close')!.addEventListener('click', () => panel.remove());
 
@@ -709,102 +720,99 @@ export function showFurnitureShop(): void {
   const gameState = deps.getGameState();
   if (!gameState) return;
 
-  import('../data/furniture.json').then((mod) => {
-    const allItems = mod.default as Array<{ id: string; name: string; cost: number; room: string; width: number; height: number; effect: string; effectValue: number; minChapter?: number }>;
-    // Per playtest (2026-04-18): "unlock furniture throughout the
-    // game, by chapter progression." Filter by minChapter so the
-    // player discovers new items as they advance.
-    const chapter = gameState!.chapter ?? 1;
-    const items = allItems.filter(it => (it.minChapter ?? 1) <= chapter);
+  // Per playtest (2026-04-18): "unlock furniture throughout the
+  // game, by chapter progression." Filter by minChapter so the
+  // player discovers new items as they advance.
+  const chapter = gameState.chapter ?? 1;
+  const items = allItems.filter(it => (it.minChapter ?? 1) <= chapter);
 
-    const panel = document.createElement('div');
-    panel.className = 'menu-overlay';
+  const panel = document.createElement('div');
+  panel.className = 'menu-overlay';
 
-    let html = `<button class="panel-close" id="shop-close">&times;</button><h2>Furniture Shop</h2>`;
-    html += `<div style="margin-bottom:12px;font-size:14px;color:#8b7355">Fish: ${gameState!.fish}</div>`;
+  let html = `<button class="panel-close" id="shop-close">&times;</button><h2>Furniture Shop</h2>`;
+  html += `<div style="margin-bottom:12px;font-size:14px;color:#8b7355">Fish: ${gameState.fish}</div>`;
 
-    // Group by room
-    const rooms = ['sleeping', 'kitchen', 'operations', 'any'];
-    for (const room of rooms) {
-      const roomItems = items.filter((it) => it.room === room);
-      if (roomItems.length === 0) continue;
+  // Group by room
+  const rooms = ['sleeping', 'kitchen', 'operations', 'any'];
+  for (const room of rooms) {
+    const roomItems = items.filter((it) => it.room === room);
+    if (roomItems.length === 0) continue;
 
-      const roomUnlocked = room === 'any' || gameState!.rooms.find((r) => r.id === room)?.unlocked;
-      html += `<h3>${room === 'any' ? 'Any Room' : room.charAt(0).toUpperCase() + room.slice(1)}${!roomUnlocked ? ' (Locked)' : ''}</h3>`;
-      html += `<div class="shop-grid">`;
+    const roomUnlocked = room === 'any' || gameState.rooms.find((r) => r.id === room)?.unlocked;
+    html += `<h3>${room === 'any' ? 'Any Room' : room.charAt(0).toUpperCase() + room.slice(1)}${!roomUnlocked ? ' (Locked)' : ''}</h3>`;
+    html += `<div class="shop-grid">`;
 
-      for (const item of roomItems) {
-        const canBuy = roomUnlocked && gameState!.fish >= item.cost;
-        const spriteExists = true; // All furniture items have sprites
-        const spriteImg = spriteExists ? `<img src="assets/sprites/furniture/${item.id}.png" style="width:32px;height:32px;image-rendering:pixelated;margin-bottom:4px" />` : '';
-        html += `<div class="shop-item ${canBuy ? '' : 'disabled'}" data-item-id="${item.id}">
-          ${spriteImg}
-          <div class="shop-item-name">${esc(item.name)}</div>
-          <div class="shop-item-cost">${item.cost > 0 ? item.cost + ' Fish' : 'Free'}</div>
-        </div>`;
-      }
-
-      html += `</div>`;
+    for (const item of roomItems) {
+      const canBuy = roomUnlocked && gameState.fish >= item.cost;
+      const spriteExists = true; // All furniture items have sprites
+      const spriteImg = spriteExists ? `<img src="assets/sprites/furniture/${item.id}.png" style="width:32px;height:32px;image-rendering:pixelated;margin-bottom:4px" />` : '';
+      html += `<div class="shop-item ${canBuy ? '' : 'disabled'}" data-item-id="${item.id}">
+        ${spriteImg}
+        <div class="shop-item-name">${esc(item.name)}</div>
+        <div class="shop-item-cost">${item.cost > 0 ? item.cost + ' Fish' : 'Free'}</div>
+      </div>`;
     }
 
-    panel.innerHTML = html;
-    deps.overlayLayer.appendChild(panel);
+    html += `</div>`;
+  }
 
-    document.getElementById('shop-close')!.addEventListener('click', () => panel.remove());
+  panel.innerHTML = html;
+  deps.overlayLayer.appendChild(panel);
 
-    const placeFurniture = (item: typeof items[number], targetRoom: string) => {
-      if (!spendFish(gameState!, item.cost)) return;
+  document.getElementById('shop-close')!.addEventListener('click', () => panel.remove());
 
-      gameState!.furniture.push({
-        furnitureId: item.id,
-        room: targetRoom,
-        gridX: gameState!.furniture.filter((f) => f.room === targetRoom).length % 5,
-        gridY: Math.floor(gameState!.furniture.filter((f) => f.room === targetRoom).length / 5),
-      });
+  const placeFurniture = (item: typeof items[number], targetRoom: string) => {
+    if (!spendFish(gameState, item.cost)) return;
 
-      deps.saveGame(gameState!);
-      const roomLabel = targetRoom === 'sleeping' ? 'Sleeping Quarters' : targetRoom === 'kitchen' ? 'Kitchen' : 'Operations';
-      playSfx('furniture');
-      deps.showToast(`Placed ${item.name} in ${roomLabel}!`);
-      panel.remove();
-      showFurnitureShop();
-    };
+    gameState.furniture.push({
+      furnitureId: item.id,
+      room: targetRoom,
+      gridX: gameState.furniture.filter((f) => f.room === targetRoom).length % 5,
+      gridY: Math.floor(gameState.furniture.filter((f) => f.room === targetRoom).length / 5),
+    });
 
-    panel.querySelectorAll('.shop-item:not(.disabled)').forEach((el) => {
-      el.addEventListener('click', () => {
-        const itemId = el.getAttribute('data-item-id')!;
-        const item = items.find((it) => it.id === itemId)!;
+    deps.saveGame(gameState);
+    const roomLabel = targetRoom === 'sleeping' ? 'Sleeping Quarters' : targetRoom === 'kitchen' ? 'Kitchen' : 'Operations';
+    playSfx('furniture');
+    deps.showToast(`Placed ${item.name} in ${roomLabel}!`);
+    panel.remove();
+    showFurnitureShop();
+  };
 
-        if (item.room !== 'any') {
-          placeFurniture(item, item.room);
+  panel.querySelectorAll('.shop-item:not(.disabled)').forEach((el) => {
+    el.addEventListener('click', () => {
+      const itemId = el.getAttribute('data-item-id')!;
+      const item = items.find((it) => it.id === itemId)!;
+
+      if (item.room !== 'any') {
+        placeFurniture(item, item.room);
+      } else {
+        // Let the player choose which room
+        const unlockedRooms = gameState.rooms.filter((r) => r.unlocked);
+        if (unlockedRooms.length === 1) {
+          placeFurniture(item, unlockedRooms[0].id);
         } else {
-          // Let the player choose which room
-          const unlockedRooms = gameState!.rooms.filter((r) => r.unlocked);
-          if (unlockedRooms.length === 1) {
-            placeFurniture(item, unlockedRooms[0].id);
-          } else {
-            const roomPicker = document.createElement('div');
-            roomPicker.className = 'assign-overlay';
-            roomPicker.innerHTML = `
-              <button class="panel-close" id="room-pick-close">&times;</button>
-              <h2>Place ${esc(item.name)}</h2>
-              <div style="color:#8b7355;margin-bottom:12px">Choose a room:</div>
-              ${unlockedRooms.map((r) => {
-                const label = r.id === 'sleeping' ? 'Sleeping Quarters' : r.id === 'kitchen' ? 'Kitchen' : 'Operations';
-                return `<button class="menu-btn room-pick-btn" data-room="${r.id}">${label}</button>`;
-              }).join('')}
-            `;
-            deps.overlayLayer.appendChild(roomPicker);
-            document.getElementById('room-pick-close')!.addEventListener('click', () => roomPicker.remove());
-            roomPicker.querySelectorAll('.room-pick-btn').forEach((btn) => {
-              btn.addEventListener('click', () => {
-                roomPicker.remove();
-                placeFurniture(item, btn.getAttribute('data-room')!);
-              });
+          const roomPicker = document.createElement('div');
+          roomPicker.className = 'assign-overlay';
+          roomPicker.innerHTML = `
+            <button class="panel-close" id="room-pick-close">&times;</button>
+            <h2>Place ${esc(item.name)}</h2>
+            <div style="color:#8b7355;margin-bottom:12px">Choose a room:</div>
+            ${unlockedRooms.map((r) => {
+              const label = r.id === 'sleeping' ? 'Sleeping Quarters' : r.id === 'kitchen' ? 'Kitchen' : 'Operations';
+              return `<button class="menu-btn room-pick-btn" data-room="${r.id}">${label}</button>`;
+            }).join('')}
+          `;
+          deps.overlayLayer.appendChild(roomPicker);
+          document.getElementById('room-pick-close')!.addEventListener('click', () => roomPicker.remove());
+          roomPicker.querySelectorAll('.room-pick-btn').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              roomPicker.remove();
+              placeFurniture(item, btn.getAttribute('data-room')!);
             });
-          }
+          });
         }
-      });
+      }
     });
   });
 }

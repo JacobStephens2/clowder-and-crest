@@ -1,0 +1,251 @@
+/* The same wish travels between the floating mobile banner, town roster and guild room. */
+.wish-line { display:flex; justify-content:space-between; align-items:center; gap:6px; padding-right:14px; }
+.wish-copy { font-size:11px; color:#e0bf94; min-width:0; overflow-wrap:anywhere; }
+.wish-copy strong, .wish-copy small { display:block; }
+.wish-copy strong { color:#efbd73; font:13px Georgia,serif; margin-bottom:2px; }
+.wish-copy small { margin-top:2px; color:#c5cd92; font-size:10px; }
+.wish-line button, .hall-recruit, .hall-assign, .hall-shop, .hall-enter span {
+  font:12px Georgia,serif; color:#ffdc9a; background:#2a1e1a; border:1px solid #936438;
+  padding:7px 10px; cursor:pointer; border-radius:3px; white-space:nowrap;
+}
+#guild-wish-dismiss {
+  position:absolute; top:2px; right:2px; padding:2px 6px; background:none;
+  border:none; font:18px Georgia,serif; color:#dfc294; cursor:pointer;
+}
+.cat-card.selected-cat { border-color:var(--gilt); }
+#guild-desks { display:contents; }
+
+/* Keep the Phaser coordinate space intact. Only the guild overview fills
+   the window. Town, room interaction, and games retain their own cameras. */
+@media (min-width:960px) and (min-height:600px) {
+  body.at-home {
+    --mast:clamp(56px,9vh,76px);
+    --hall-width:min(94vw,1580px);
+    --hall-gap:clamp(14px,2.1vw,34px);
+    --hall-padding:clamp(12px,2.8vh,28px);
+    --hall-height:min(calc(100dvh - var(--mast) - 2 * var(--hall-padding)),960px);
+    --brass:1px solid #906744;
+    --frame:inset 0 0 0 4px #201413,inset 0 0 0 5px #5d412f,0 10px 32px #0b05074a;
+  }
+  body.at-home::before {
+    background-image:linear-gradient(#100d10ad,#1d140ef0),url('/assets/sprites/scenes/town_dusk.png');
+  }
+  body.at-home #game-wrapper {
+    background:transparent; box-shadow:none; pointer-events:none; overflow:visible;
+  }
+  body.at-home #game-container { visibility:hidden; }
+  body.at-home #overlay-layer {
+    position:fixed; inset:var(--mast) 0 0; width:min(470px,94vw); margin:auto; height:auto;
+  }
+  body.at-home #overlay-layer > :is(.menu-overlay,.panel,.assign-overlay,.conversation-overlay) {
+    border-inline:var(--brass); box-shadow:0 12px 72px #080302b3;
+  }
+  body.at-home #status-bar {
+    position:fixed; inset:0 0 auto; height:var(--mast); padding:0 3vw; border-bottom:var(--brass);
+    background:#211817; box-shadow:0 3px 10px #170d08a6; justify-content:flex-end;
+    gap:clamp(6px,.76vw,13px); font-size:clamp(14px,1.1vw,18px);
+  }
+  body.at-home #status-bar::before {
+    content:'Clowder & Crest'; color:#ffebcb; margin-right:auto; padding-left:clamp(54px,4.7vw,74px);
+    background:url('/assets/sprites/crest.png') no-repeat left center / auto 84%; image-rendering:pixelated;
+    font-weight:bold; font-size:clamp(19px,1.65vw,28px); line-height:var(--mast);
+  }
+  body.at-home #status-bar img { width:36px !important; height:36px !important; }
+  body.at-home #status-chapter { display:none; }
+  body.at-home #status-time { font-size:inherit; }
+  body.at-home #status-time::before { content:'·'; padding-right:.65vw; }
+  body.at-home #status-day { border-left:var(--brass); padding-left:1vw; }
+  body.at-home #status-pause { font-size:15px !important; min-height:36px; min-width:36px; }
+  body.at-home #bottom-bar {
+    position:fixed; inset:0 0 auto; width:min(31vw,470px); height:var(--mast);
+    background:transparent; border:0; padding:0;
+  }
+  body.at-home .nav-icon { display:none; }
+  body.at-home .nav-btn { font-size:clamp(15px,1.2vw,19px); color:#e0c7a6; }
+  body.at-home .nav-btn:is(.active,:hover) {
+    box-shadow:inset 0 -3px #ffbb5d; color:#ffce74; background:#37251b65;
+  }
+  body.at-home #guild-desks {
+    position:fixed; inset:var(--mast) 0 0; display:grid; margin:auto; width:var(--hall-width);
+    height:var(--hall-height); gap:var(--hall-gap); grid-template-columns:minmax(0,1fr) clamp(320px,28vw,444px);
+  }
+  body.at-home .guild-desk {
+    position:static; transform:none; width:auto; overflow:visible; min-width:0; min-height:0; max-height:100%;
+    background:#241b19fa; box-shadow:var(--frame); border:var(--brass);
+  }
+  body.at-home #roster-desk {
+    display:grid !important; grid-template-rows:auto minmax(0,1fr) auto;
+    gap:clamp(10px,2vh,20px); padding:0; border:none; background:transparent; box-shadow:none;
+  }
+  body.at-home #overlay-layer > .toast {
+    position:fixed;
+    left:calc(50vw - (clamp(320px,28vw,444px) + var(--hall-gap)) / 2);
+    top:calc(var(--mast) + (100dvh - var(--mast) - var(--hall-height)) / 2 + 24vh);
+    max-width:min(37vw,490px); color:var(--paper); border-color:#936438;
+  }
+  .hall-title { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+  .hall-title .desk-label { color:#f4c17e; font-size:11px; letter-spacing:.16em; }
+  .hall-title h1 { font-size:clamp(26px,min(2.7vw,4.6vh),48px); line-height:1.06; letter-spacing:-.02em; margin-top:4px; color:#ffebcb; }
+  .hall-progress { text-align:right; font-size:14px; max-width:46%; }
+  .hall-progress p { margin-top:4px; color:var(--muted); }
+  .hall-progress .chapter-goal { margin-top:5px; justify-content:end; }
+  .hall-progress progress { max-width:130px; min-width:6vw; }
+  .hall-room, .hall-crew {
+    border:var(--brass); background:#241b19fa; box-shadow:var(--frame); min-width:0;
+  }
+  .hall-room { min-height:0; display:flex; flex-direction:column; padding:5px; }
+  .hall-tabs { display:flex; flex-shrink:0; }
+  .hall-tabs button {
+    background:none; border:0; border-bottom:2px solid transparent; cursor:pointer;
+    color:#dbc3a1; font:clamp(14px,1.12vw,18px) Georgia,serif; padding:clamp(9px,1.75vh,16px) 4px; flex:1;
+  }
+  .hall-tabs small { white-space:nowrap; font-size:.88em; }
+  .hall-tabs button[data-desk] { flex:.6; }
+  .hall-tabs button:hover { background:#35261e; color:#ffdd99; }
+  .hall-tabs [aria-pressed="true"] { color:#ffd080; background:#3b291f; font-weight:bold; border-color:#d7a450; }
+  .hall-interior { flex:1; position:relative; overflow:hidden; container-type:size; isolation:isolate; }
+  .hall-interior img, .wish-line img { image-rendering:pixelated; }
+  .hall-stone { position:absolute; display:flex; inset:0; z-index:-1; }
+  .hall-stone span { position:relative; overflow:hidden; }
+  .hall-stone img { position:absolute; max-width:none; top:-32.29%; height:175%; }
+  .hall-stone::after {
+    content:""; position:absolute; inset:0;
+    background:linear-gradient(90deg,#140b1a25,transparent 28%,transparent 74%,#140b1a42),
+      radial-gradient(ellipse at 20% 60%,#fbb25722,transparent 34%),radial-gradient(ellipse at 80% 40%,#e6862722,transparent 38%);
+  }
+  .hall-shelter {
+    background:linear-gradient(#17091355,transparent 50%,#10071c33),url('/assets/sprites/scenes/town.png') center bottom /cover;
+    image-rendering:pixelated;
+  }
+  .hall-enter { position:absolute; inset:0; width:100%; height:100%; background:none; border:none; cursor:pointer; }
+  .hall-shop, .hall-enter span { position:absolute; top:13px; background:#241712ed; padding:9px 14px; font-size:14px; }
+  .hall-enter span { right:14px; }
+  .hall-shop { left:14px; }
+  .hall-assign {
+    position:absolute; left:50%; bottom:20%; transform:translateX(-50%); font-size:16px; padding:10px 16px;
+  }
+  .hall-page {
+    color:var(--gilt); background:#35251f; font:24px Georgia,serif; width:28px; height:48px;
+    border:1px solid var(--edge); border-radius:4px; cursor:pointer;
+  }
+  .hall-assign:hover, .hall-page:hover, .hall-enter:hover span, .hall-shop:hover, .hall-recruit:hover, .wish-line button:hover {
+    background:#4e3421; color:#fff2b4; border-color:#eab469;
+  }
+  .hall-shelter .hall-cat { margin-top:4cqh; }
+  .hall-item { position:absolute; width:min(12%,28cqh); transform:translate(-50%,-50%); pointer-events:none; }
+  .hall-cat {
+    position:absolute; width:min(14%,31cqh); aspect-ratio:1; background:none; border:0; cursor:pointer;
+    transform:translate(-50%,-50%); color:#ffdfa0; font:clamp(13px,1.05vw,17px) Georgia,serif;
+  }
+  .hall-cat img {
+    position:absolute; width:170%; top:-35%; left:-35%; pointer-events:none;
+    filter:drop-shadow(0 5px 1px #100b1270); animation-delay:inherit;
+  }
+  .hall-cat span {
+    position:absolute; top:92%; left:50%; transform:translateX(-50%); max-width:115%; padding:4px 10px;
+    background:#1e1213ef; border:1px solid #8c6240; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+    box-shadow:0 3px 8px #11040977; border-radius:3px;
+  }
+  .hall-cat:is(:hover,:focus-visible) span { border-color:#ffcd8b; background:#503219; }
+  .hall-cat:hover img { filter:drop-shadow(0 0 5px #ffcb7a99); }
+  .hall-locked {
+    position:absolute; inset:0; background:#160e11c9; display:flex; justify-content:center;
+    align-items:center; gap:24px; padding:16px; color:var(--paper);
+  }
+  .hall-locked img { width:min(22%,38cqh); }
+  .hall-locked p { color:#efd3ac; margin:10px 0; max-width:32ch; line-height:1.4; }
+  .hall-locked button:disabled { opacity:1; background:#36281f; border-color:var(--edge); color:var(--muted); }
+  #roster-desk .hall-wish #guild-wish {
+    margin-top:0;
+    position:static !important; transform:none !important; border:0 !important; border-top:var(--brass) !important;
+    background:#30211b !important; width:auto !important; max-width:none; border-radius:0 !important; padding:4px 12px !important;
+  }
+  #roster-desk .hall-wish .wish-line { justify-content:center; gap:14px; padding:0; min-height:42px; }
+  .hall-wish .wish-line img { width:42px; }
+  .hall-wish .wish-copy { font-size:clamp(14px,1.1vw,17px); }
+  .hall-wish .wish-copy strong { display:inline; font:inherit; font-weight:bold; margin-right:6px; color:#ffebcb; }
+  .hall-wish .wish-copy small { font-size:13px; }
+  .hall-wish .wish-line button { font-size:14px; padding:8px 14px; }
+  .hall-crew { display:flex; align-items:center; gap:1vw; padding:clamp(9px,1.4vh,15px) 1.45vw; }
+  .hall-count { flex:0 0 21%; }
+  .hall-count p { color:var(--muted); font-size:14px; margin-top:5px; }
+  .hall-crew .hall-count h2 { font-size:clamp(16px,1.3vw,21px); font-weight:bold; }
+  .hall-crew .desk-roster {
+    display:grid; grid-auto-flow:column; grid-auto-columns:33.333%; flex:1; min-width:0; align-items:center;
+    overflow-x:auto; overscroll-behavior-x:contain; touch-action:pan-x; scrollbar-width:thin;
+    scrollbar-color:#956f48 transparent; scroll-snap-type:x proximity;
+  }
+  .hall-crew .desk-cat {
+    display:grid; grid-template-columns:auto minmax(0,1fr); gap:0 .75vw; margin:0; scroll-snap-align:start;
+    font-size:clamp(15px,1.12vw,18px); min-width:0;
+  }
+  .hall-crew .desk-cat img {
+    grid-row:1 / 3; width:clamp(44px,4.4vw,76px); height:clamp(53px,9vh,84px); border-radius:0;
+  }
+  .hall-crew .desk-cat span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+  .hall-crew .desk-cat span:last-child { margin:0; text-align:left; }
+  .hall-crew .desk-cat small { font-size:clamp(12px,.9vw,15px); overflow:hidden; text-overflow:ellipsis; }
+  .hall-crew .desk-cat span:last-child small::before { content:'· '; }
+  .hall-crew .desk-cat .ready { color:#a4e0b9; }
+  .hall-crew .desk-cat span:last-child small { display:inline; margin-left:7px; }
+  .hall-recruit { grid-column:span 2; justify-self:center; font-size:15px; padding:10px 14px; }
+  body.at-home #jobs-desk { padding:clamp(13px,2.55vh,24px) clamp(13px,1.45vw,23px); }
+  body.at-home #jobs-desk .desk-scroll {
+    flex:1; display:flex; flex-direction:column; gap:clamp(7px,1.35vh,15px);
+  }
+  body.at-home #jobs-desk .desk-scroll > * { margin:0; flex-shrink:0; }
+  body.at-home #jobs-desk h2 { font-size:clamp(21px,3.1vh,27px); }
+  body.at-home #jobs-desk .offer { flex-grow:1; max-height:16vh; align-content:center; padding:8px 15px; gap:3px 8px; }
+  body.at-home #jobs-desk .offer img { transform:scale(1.3); }
+  body.at-home #jobs-desk .offer-name { font-size:18px; }
+  body.at-home #jobs-desk :is(.offer-games,.offer-pay,.commission p) { margin:0; font-size:14px; }
+  body.at-home #jobs-desk .commission p { margin-top:5px; }
+  body.at-home #jobs-desk footer button { font-size:15px; }
+  body.at-home #jobs-desk footer button:last-child { width:30%; }
+  body.at-home .first-job {
+    left:calc((100vw - var(--hall-width)) / 2 + 25px); bottom:auto; top:40%; transform:none;
+    width:min(30vw,304px); padding:20px 16px 15px;
+  }
+  body.at-home.desk-blocked .first-job { display:none; }
+}
+@media (min-width:960px) and (min-height:600px) and ((max-width:1249px) or (max-height:770px)) {
+  body.at-home { --mast:58px; --hall-padding:1.9vh; }
+  body.at-home #jobs-desk { padding:14px; }
+  body.at-home #jobs-desk .desk-scroll { gap:7px; }
+  body.at-home #jobs-desk .offer { padding:6px 10px; gap:2px 7px; }
+  body.at-home #jobs-desk .offer-name { font-size:16px; }
+  body.at-home #jobs-desk :is(.offer-games,.offer-pay,.commission p) { font-size:13px; }
+  body.at-home #jobs-desk .commission { padding:7px 10px; }
+  body.at-home #jobs-desk footer button { font-size:14px; margin-top:4px; }
+  .hall-tabs button { padding:10px 3px; }
+  .hall-crew { padding:8px 12px; }
+  .hall-count p, .hall-progress .chapter-goal { font-size:12px; }
+  .hall-crew .desk-cat span:last-child small { display:none; }
+  .hall-wish .wish-line { min-height:35px; }
+  .hall-wish .wish-line img { width:34px; }
+  body.at-home .first-job { padding:13px; width:26vw; font-size:14px; }
+  body.at-home .first-job p { margin:9px auto; }
+}
+@media (min-width:960px) and (min-height:600px) and (max-height:680px) {
+  body.at-home #jobs-desk .desk-scroll { gap:5px; }
+  body.at-home #jobs-desk .offer { padding:5px 9px; gap:1px 6px; grid-template-columns:40px 1fr 12px; }
+  body.at-home #jobs-desk .offer img { width:40px; }
+  body.at-home #jobs-desk .offer-games, body.at-home #jobs-desk .offer-pay { line-height:1.2; }
+  body.at-home #jobs-desk .offer-name { font-size:15px; }
+  body.at-home #jobs-desk .commission p { line-height:1.25; }
+}
+@media (min-width:960px) and (max-width:1149px) and (min-height:600px) {
+  .hall-crew:has(.hall-page) .desk-roster { grid-auto-columns:50%; }
+  .hall-crew .desk-cat { gap:0 4px; padding-inline:1px; }
+  .hall-title .desk-label { font-size:10px; }
+  body.at-home #overlay-layer > .toast { top:41vh; }
+  .hall-crew .desk-cat small { font-size:11px; }
+  .hall-crew .desk-cat span:first-of-type small { white-space:normal; }
+  .hall-count p { line-height:1.4; }
+  .hall-tabs small { display:block; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  @keyframes hall-idle { 50% { transform:translateY(-2%); } }
+  .hall-cat img { animation:hall-idle 3.6s ease-in-out infinite; animation-delay:inherit; }
+  .guild-desk[inert] .hall-cat img { animation-play-state:paused; }
+}

@@ -17,7 +17,7 @@ export function updateCombo(cat: CatSaveData, category: string, day: number): nu
 }
 
 // ── Daily cat wish system ──
-export function getDailyWish(day: number, cats: { id: string; name: string }[], ownedFurniture?: string[]): { catId: string; catName: string; wish: string; reward: string; requiresFurniture?: string } | null {
+export function getDailyWish(day: number, cats: { id: string; name: string }[], ownedFurniture?: string[]): { catId: string; catName: string; wish: string; reward: string; requiresFurniture?: string; matchingFurniture?: string } | null {
   if (cats.length < 2) return null;
   const rng = (day * 7919) % cats.length;
   const cat = cats[rng];
@@ -36,10 +36,11 @@ export function getDailyWish(day: number, cats: { id: string; name: string }[], 
   // Check if player has the required furniture (or an alternative)
   if (pick.furniture && ownedFurniture) {
     const allOptions = [pick.furniture, ...(pick.altFurniture ?? [])];
-    const hasFurniture = allOptions.some(f => ownedFurniture.includes(f));
-    if (!hasFurniture) {
+    const matchingFurniture = allOptions.find(f => ownedFurniture.includes(f));
+    if (!matchingFurniture) {
       return { catId: cat.id, catName: cat.name, wish: pick.wish, reward: pick.reward, requiresFurniture: pick.furniture };
     }
+    return { catId: cat.id, catName: cat.name, wish: pick.wish, reward: pick.reward, matchingFurniture };
   }
 
   return { catId: cat.id, catName: cat.name, wish: pick.wish, reward: pick.reward };

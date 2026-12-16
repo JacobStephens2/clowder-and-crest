@@ -1,3 +1,4 @@
+import { hallHtml } from './Guildhall';
 import { esc } from '../utils/helpers';
 import { BREED_NAMES, CHAPTER_TRIGGERS } from '../utils/constants';
 import type { CatSaveData, SaveData } from '../systems/SaveManager';
@@ -66,55 +67,73 @@ export function jobBoardHtml(save: SaveData): string {
     }).join('')}`;
 }
 
-function goals(save: SaveData): string {
+function goals(save: SaveData, home = false): string {
   const next = CHAPTER_TRIGGERS[save.chapter];
   if (!next) return `<p>${save.totalJobsCompleted} jobs · ${save.totalFishEarned} fish earned</p>`;
   const bars = ([
     ['Jobs', save.totalJobsCompleted, next.jobs],
     ['Cats', save.cats.length, next.cats],
     ['Fish earned', save.totalFishEarned, next.fish],
-  ] as const).filter(([, , target]) => target).map(([name, value, target]) =>
-    `<div class="chapter-goal"><span>${name}</span><progress max="${target}" value="${value}"></progress>${value}/${target}</div>`).join('');
+  ] as const).filter(([, value, target]) => target && (!home || value < target)).map(([name, value, target]) =>
+    `<div class="chapter-goal"><span>${name}</span><progress aria-label="${name}" max="${target}" value="${value}"></progress>${value}/${target}</div>`).join('');
   const extra = save.chapter === 4 && !save.flags.longWinterResolved ? 'Prepare for five days without a job board.' :
-    save.chapter === 1 && save.cats.length < 2 ? 'Meet strays in Town to recruit your first companion.' : '';
-  return `<span class="desk-label">Next · ${getChapterName(next.chapter)}</span>${bars}${extra ? `<p>${extra}</p>` : ''}`;
+    !home && save.chapter === 1 && save.cats.length < 2 ? 'Meet strays in Town to recruit your first companion.' : '';
+  return `<span class="desk-label">Next · ${getChapterName(next.chapter)}</span>${bars || '<p>Chapter goals met</p>'}${extra ? `<p>${extra}</p>` : ''}`;
 }
 
-function rosterHtml(save: SaveData): string {
+function rosterHtml(save: SaveData, selectedRoom?: string): string {
   const ready = readyCats(save);
   const upkeep = save.flags.feastTonight ? 0 : calculateDailyUpkeep(save);
-  return `
+  const income = calculateStationedDailyIncome(save);
+  const cats = save.cats.map(cat => {
+    const status = ready.includes(cat) ? 'Ready' : save.stationedCats.some(s => s.catId === cat.id) ? 'Stationed' : 'Worked';
+    return `<button data-cat="${esc(cat.id)}" class="desk-cat">
+      <img alt="" src="${portrait(save, cat)}">
+      <span><b>${esc(cat.name)}</b><small>Lv. ${cat.level} · ${esc(BREED_NAMES[cat.breed])}</small></span>
+      <span class="${status === 'Ready' ? 'ready' : ''}">${status}<small>${esc(cat.mood)}</small></span>
+    </button>`;
+  }).join('');
+  if (selectedRoom) {
+    const more = save.cats.length > 3;
+    const crew = `<div class="hall-count"><h2>Your clowder</h2>
+      <p>${ready.length} ready · ${upkeep} fish upkeep</p>
+      ${income ? `<p>Stations ~+${income} fish</p>` : ''}
+    </div>
+    ${more ? '<button class="hall-page" data-shift="-1" aria-label="Previous cats">‹</button>' : ''}
+    <div class="desk-roster">${cats}
+      ${save.cats.length < 2 ? '<button class="hall-recruit" data-desk="town">Meet a stray in town ›</button>' : ''}
+    </div>
+    ${more ? '<button class="hall-page" data-shift="1" aria-label="Next cats">›</button>' : ''}`;
+    return hallHtml(save, selectedRoom, goals(save, true), crew);
+  }
+  return `<div class="desk-scroll">
     <header><img src="assets/sprites/crest.png" alt=""><div><span class="desk-label">Chapter ${save.chapter}</span><h2>${getChapterName(save.chapter)}</h2></div></header>
     <div class="chapter-goals">${goals(save)}</div>
     <div class="desk-heading"><h2>Your clowder</h2><span>${ready.length} ready</span></div>
-    <div class="desk-roster">${save.cats.map(cat => {
-      const status = ready.includes(cat) ? 'Ready' : save.stationedCats.some(s => s.catId === cat.id) ? 'Stationed' : 'Worked';
-      return `<button data-desk="cats" class="desk-cat">
-        <img alt="" src="${portrait(save, cat)}">
-        <span><b>${esc(cat.name)}</b><small>Lv. ${cat.level} · ${esc(BREED_NAMES[cat.breed])}</small></span>
-        <span class="${status === 'Ready' ? 'ready' : ''}">${status}<small>${cat.mood}</small></span>
-      </button>`;
-    }).join('')}</div>
+    <div class="desk-roster">${cats}</div>
     <footer><span class="desk-label">${esc(getReputationLabel(save.reputationScore))} reputation</span>
-      <p>Upkeep −${upkeep} fish · Stations ~+${calculateStationedDailyIncome(save)}</p>
+      <p>Upkeep −${upkeep} fish · Stations ~+${income}</p>
       <button class="desk-action" data-desk="town">Explore town</button>
-    </footer>`;
+    </footer></div>`;
 }
 
 let lastRoster = '';
 let lastBoard = '';
 
-export function renderGuildDesk(save: SaveData, wish: HTMLElement): void {
+export function renderGuildDesk(save: SaveData, wish: HTMLElement, selectedRoom?: string): void {
   const left = document.getElementById('roster-desk')!;
   const right = document.getElementById('jobs-desk')!;
-  const roster = rosterHtml(save);
+  const roster = rosterHtml(save, selectedRoom);
   const board = jobBoardHtml(save);
   // Keep focus and scroll position through unconnected HUD changes.
   if (roster !== lastRoster) {
     lastRoster = roster;
-    left.innerHTML = `<div class="desk-scroll">${roster}</div>`;
+    const scroll = left.querySelector('.desk-roster')?.scrollLeft ?? 0;
+    left.innerHTML = roster;
+    if (scroll) left.querySelector('.desk-roster')!.scrollLeft = scroll;
   }
-  if (wish.parentElement !== left) left.appendChild(wish);
+  const slot = left.querySelector('.hall-wish') ?? left;
+  if (wish.parentElement !== slot) slot.appendChild(wish);
   if (board === lastBoard) return;
   lastBoard = board;
   right.innerHTML = `<div class="desk-scroll">${board}</div>

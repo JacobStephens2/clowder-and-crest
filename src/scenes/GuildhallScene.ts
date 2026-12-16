@@ -1,3 +1,4 @@
+import { guildLayout } from '../ui/Guildhall';
 import { catsInRoom, getRooms } from '../systems/GuildRooms';
 import Phaser from 'phaser';
 import { eventBus } from '../utils/events';
@@ -40,6 +41,17 @@ export class GuildhallScene extends Phaser.Scene {
       }).setOrigin(0.5);
       return;
     }
+
+    // Phaser also listens for pointer events on window, including clicks on
+    // HTML controls over the hidden mobile scene. Keep one input surface active.
+    const layout = guildLayout();
+    const syncLayout = () => {
+      this.input.enabled = !layout.matches;
+      this.cameras.main.setVisible(!layout.matches);
+    };
+    syncLayout();
+    layout.addEventListener('change', syncLayout);
+    this.events.once('shutdown', () => layout.removeEventListener('change', syncLayout));
 
     // Fade in
     this.cameras.main.fadeIn(300, 10, 9, 8);

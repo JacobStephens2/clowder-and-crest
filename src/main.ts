@@ -1,4 +1,4 @@
-import { getRooms } from './systems/GuildRooms';
+import { catsInRoom, getRooms } from './systems/GuildRooms';
 import Phaser from 'phaser';
 import { BootScene } from './scenes/BootScene';
 import { TitleScene } from './scenes/TitleScene';
@@ -49,6 +49,8 @@ import { updateWidgetData, guildDisplayName } from './systems/WidgetBridge';
 import { applyReputationShift, getReputationLabel, getReputationRecruitModifier, getReputationBonuses } from './systems/ReputationSystem';
 import { getComboMultiplier, updateCombo, getDailyWish, getCurrentFestival, trackEvent } from './systems/GameSystems';
 import { calculateDailyUpkeep, calculateOfflineStationedEarnings, calculateStationedDailyIncome } from './systems/GuildMetrics';
+import furnitureCatalog from './data/furniture.json';
+import { guildLayout } from './ui/Guildhall';
 import { jobBoardHtml, renderGuildDesk } from './ui/GuildDesk';
 import { showNarrativeOverlay } from './ui/narrativeOverlay';
 import { buildChapterIntroScene } from './data/chapterScenes';
@@ -321,6 +323,7 @@ if (pauseBtn) {
       });
       document.body.appendChild(pauseOverlay);
     }
+    syncDeskInput();
   });
 }
 
@@ -360,78 +363,56 @@ function updateGuildWishBanner(): void {
   // fulfillment flag). When the player dismisses the floating banner,
   // we just hide it globally for the day. The inline wish display in
   // GuildhallScene still shows under the rooms so the wish isn't lost.
-  if (!wish || gameState.flags[`wish_day_${gameState.day}`] || gameState.flags[`wish_dismissed_${gameState.day}`]) {
+  const inline = wide.matches && document.body.classList.contains('at-home');
+  if (!wish || gameState.flags[`wish_day_${gameState.day}`] || (!inline && gameState.flags[`wish_dismissed_${gameState.day}`])) {
     guildWishBanner.style.display = 'none';
     return;
   }
   guildWishBanner.style.display = 'block';
   guildWishBanner.style.cursor = game.scene.isActive('TownMapScene') ? 'pointer' : 'default';
   guildWishBanner.title = game.scene.isActive('TownMapScene') ? 'Open the guildhall to manage this wish' : '';
-  const needsFurn = wish.requiresFurniture;
-  const FURN_NAMES: Record<string, string> = { straw_bed: 'Straw Bed', fish_barrel: 'Fish Barrel', scratching_post: 'Scratching Post', potted_catnip: 'Potted Catnip' };
-  const wishCat = gameState.cats.find((c) => c.id === wish.catId);
-  const unlockedRooms = gameState.rooms.filter((r) => r.unlocked);
-
-  // Check if the cat is in a room with the required furniture
-  let roomMismatch = false;
-  if (!needsFurn) {
-    const catRoom = wishCat?.assignedRoom ?? 'sleeping';
-    const furnInRoom = gameState.furniture.filter((f) => f.room === catRoom).map((f) => f.furnitureId);
-    // Check if the wish's furniture (from the wish type) is in the cat's room
-    const wishFurnMap: Record<string, string> = {
-      'wants a fish treat': 'fish_barrel',
-      'wants to scratch something': 'scratching_post',
-      'wants to nap in a warm spot': 'straw_bed',
-      'wants to play with a friend': 'potted_catnip',
-    };
-    const requiredInRoom = wishFurnMap[wish.wish];
-    if (requiredInRoom && !furnInRoom.includes(requiredInRoom)) {
-      roomMismatch = true;
+  const save = gameState;
+  const openRooms = save.rooms.filter(r => r.unlocked);
+  const home = openRooms.find(r => catsInRoom(save, r.id).some(c => c.id === wish.catId));
+  const here = save.furniture.filter(f => f.room === home?.id).map(f => f.furnitureId);
+  const localWish = getDailyWish(save.day, save.cats, here)!;
+  const itemId = localWish.matchingFurniture ?? wish.matchingFurniture ?? wish.requiresFurniture;
+  const item = furnitureCatalog.find(f => f.id === itemId);
+  let hint = '';
+  let action = '';
+  if (!item) {
+    hint = openRooms.length < 2 ? 'Unlock another room first' : 'Move to another room';
+    if (inline && openRooms.length >= 2) action = '<button data-wish="move">Choose room</button>';
+  } else if (wish.requiresFurniture) {
+    hint = `Needs ${item.name}`;
+    if (inline) {
+      if (save.chapter < item.minChapter) hint += ` · Chapter ${item.minChapter}`;
+      else if (item.room !== 'any' && !openRooms.some(r => r.id === item.room)) hint += ' · Unlock the kitchen first';
+      else action = '<button data-wish="shop">Shop</button>';
     }
-  }
-
-  let actionHtml: string;
-  if (wish.wish === 'wants to explore a room') {
-    actionHtml = unlockedRooms.length < 2
-      ? `<span style="font-size:9px;color:#8b5b3e;white-space:nowrap">Unlock another room first</span>`
-      : `<span style="font-size:9px;color:#8b5b3e;white-space:nowrap">Reassign ${esc(wishCat?.name ?? 'cat')} to a different room</span>`;
-  } else if (needsFurn) {
-    actionHtml = `<span style="font-size:10px;color:#8b5b3e;white-space:nowrap">Needs: ${FURN_NAMES[needsFurn] ?? needsFurn}</span>`;
-  } else if (roomMismatch) {
-    actionHtml = `<span style="font-size:9px;color:#8b5b3e;white-space:nowrap">Move ${esc(wishCat?.name ?? 'cat')} to the right room</span>`;
+  } else if (localWish.requiresFurniture) {
+    hint = `Move ${esc(wish.catName)} to the room with the ${item.name}`;
+    if (inline) action = '<button data-wish="move">Choose room</button>';
   } else {
-    actionHtml = `<button id="guild-fulfill-wish" style="padding:4px 10px;background:#2a2520;border:1px solid #dda055;border-radius:4px;color:#dda055;font-size:11px;font-family:Georgia,serif;cursor:pointer;white-space:nowrap">5 fish</button>`;
+    hint = `✓ ${item.name}`;
+    action = `<button id="guild-fulfill-wish">${inline ? 'Fulfill · ' : ''}5 fish</button>`;
   }
-
-  // Per user feedback: "if a wish requires furniture and the player
-  // has it, indicate that they already fulfill that requirement".
-  // wishFurnMap (defined above for the room-mismatch check) maps the
-  // wish text to a furniture id; if the player owns that furniture,
-  // show a small "✓ Furniture Name" line so they understand WHY this
-  // wish is fulfillable rather than wondering what unlocked the button.
-  const relatedFurnMap: Record<string, string> = {
-    'wants a fish treat': 'fish_barrel',
-    'wants to scratch something': 'scratching_post',
-    'wants to nap in a warm spot': 'straw_bed',
-    'wants to play with a friend': 'potted_catnip',
-  };
-  const relatedFurn = relatedFurnMap[wish.wish];
-  const ownsRelatedFurn = relatedFurn && gameState.furniture.some((f) => f.furnitureId === relatedFurn);
-  const fulfilledByFurnHtml = (!needsFurn && ownsRelatedFurn)
-    ? `<div style="color:#88bb55;font-size:9px;margin-top:2px">\u2713 ${FURN_NAMES[relatedFurn] ?? relatedFurn} unlocks this wish</div>`
-    : '';
-
   guildWishBanner.innerHTML = `
-    <button id="guild-wish-dismiss" style="position:absolute;top:4px;right:6px;background:none;border:none;color:#6b5b3e;font-size:16px;line-height:1;padding:2px 6px;cursor:pointer;font-family:Georgia,serif" title="Hide for today">&times;</button>
-    <div style="display:flex;justify-content:space-between;align-items:center;padding-right:14px">
-      <div>
-        <div style="color:#dda055;font-size:12px">\u{1F4AD} ${esc(wish.catName)}'s Wish</div>
-        <div style="color:#8b7355;font-size:10px;margin-top:2px">"${wish.wish}"</div>
-        ${fulfilledByFurnHtml}
+    ${inline ? '' : '<button id="guild-wish-dismiss" title="Hide for today" aria-label="Hide wish for today">×</button>'}
+    <div class="wish-line">
+      ${inline && item ? `<img alt="" src="assets/sprites/furniture/${item.id}.png">` : ''}
+      <div class="wish-copy">
+        <strong>${esc(wish.catName)}’s wish</strong> <span>${wish.wish}</span>
+        ${!inline || !localWish.matchingFurniture ? `<small>${hint}</small>` : ''}
       </div>
-      ${actionHtml}
-    </div>
-  `;
+      ${action}
+    </div>`;
+  guildWishBanner.querySelector('[data-wish]')?.addEventListener('click', event => {
+    event.stopPropagation();
+    if (!canUseDesk()) return;
+    if ((event.currentTarget as HTMLElement).dataset.wish === 'move') showCatPanel(wish.catId);
+    else showFurnitureShop();
+  });
   document.getElementById('guild-wish-dismiss')?.addEventListener('click', (event) => {
     event.stopPropagation();
     if (!gameState) return;
@@ -489,8 +470,9 @@ statusFish.addEventListener('click', () => {
 });
 
 let lastFishCount = -1;
-const wide = window.matchMedia('(min-width: 960px) and (min-height: 600px)');
+const wide = guildLayout();
 const desks = document.querySelectorAll<HTMLElement>('.guild-desk');
+let selectedRoom = 'sleeping';
 
 function canUseDesk(): boolean {
   return document.body.classList.contains('in-town') && !pauseOverlay && !acceptedJob &&
@@ -499,7 +481,8 @@ function canUseDesk(): boolean {
 
 function refreshDesk(): void {
   if (!gameState || !wide.matches || !document.body.classList.contains('in-town')) return;
-  renderGuildDesk(gameState, guildWishBanner);
+  const home = document.body.classList.contains('at-home');
+  renderGuildDesk(gameState, guildWishBanner, home ? selectedRoom : undefined);
 }
 
 function syncDeskInput(): void {
@@ -511,10 +494,15 @@ function syncDeskInput(): void {
 wide.addEventListener('change', () => {
   if (!wide.matches) document.body.appendChild(guildWishBanner);
   refreshDesk();
+  if (document.body.classList.contains('in-town')) updateGuildWishBanner();
 });
 new MutationObserver(() => {
+  const wasBlocked = document.body.classList.contains('desk-blocked');
   syncDeskInput();
-  if (canUseDesk()) refreshDesk();
+  if (canUseDesk()) {
+    refreshDesk();
+    if (wasBlocked) updateGuildWishBanner();
+  }
 }).observe(overlayLayer, { childList: true });
 
 for (const desk of desks) {
@@ -522,7 +510,30 @@ for (const desk of desks) {
     if (!canUseDesk() || !gameState) return;
     const btn = (event.target as HTMLElement).closest('button');
     if (!btn || btn.closest('#guild-wish')) return;
-    if (btn.dataset.jobId) {
+    document.querySelector('.first-job')?.remove();
+    const { room, enter, unlock, cat, desk: action } = btn.dataset;
+    if (room) {
+      selectedRoom = room;
+      refreshDesk();
+      desk.querySelector<HTMLButtonElement>('[data-room][aria-pressed=true]')?.focus({ preventScroll: true });
+    } else if (btn.dataset.shift) {
+      const list = desk.querySelector<HTMLElement>('.desk-roster')!;
+      const end = list.scrollWidth - list.clientWidth;
+      const step = Number(btn.dataset.shift) * list.clientWidth;
+      if (step > 0 && list.scrollLeft >= end - 1) list.scrollLeft = 0;
+      else if (step < 0 && list.scrollLeft <= 1) list.scrollLeft = end;
+      else list.scrollLeft += step;
+    } else if (unlock) {
+      eventBus.emit('unlock-room', unlock);
+    } else if (enter) {
+      navigate('RoomScene', { roomId: enter });
+    } else if (cat) {
+      showCatPanel(cat);
+    } else if (action === 'shop') {
+      showFurnitureShop();
+    } else if (action === 'cellar') {
+      navigate('DungeonRunScene');
+    } else if (btn.dataset.jobId) {
       const job = openOffers(gameState).find(j => j.id === btn.dataset.jobId);
       if (job) eventBus.emit('job-accept', { job });
     } else if (btn.dataset.desk === 'end') guildEndDayBtn.click();
@@ -688,7 +699,7 @@ eventBus.on('fish-changed', () => {
 // Bottom bar navigation
 bottomBar.addEventListener('click', (e) => {
   const btn = (e.target as HTMLElement).closest('.nav-btn') as HTMLElement;
-  if (!btn || !gameState || acceptedJob) return;
+  if (!btn || !gameState || acceptedJob || pauseOverlay) return;
   if (overlayLayer.querySelector('.result-overlay, .conversation-overlay, .assign-overlay:not(.job-picker)')) return;
   acceptedJob = null;
   document.querySelector('.first-job')?.remove();
@@ -748,6 +759,7 @@ const sessionFlow = initSessionFlow({
     resumeMusic();
   },
   clearTransientState: () => {
+    selectedRoom = 'sleeping';
     acceptedJob = null;
     activeApproach = undefined;
   },
