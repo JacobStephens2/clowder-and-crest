@@ -188,7 +188,7 @@ const game = new Phaser.Game(config);
 // builds at clowderandcrest.com don't have an explicit port in the URL.
 {
   const isCapacitor = !!(window as any).Capacitor?.isNativePlatform?.();
-  const isViteDev = window.location.port === '3200';
+  const isViteDev = import.meta.env.DEV;
   if ('serviceWorker' in navigator && !isCapacitor && !isViteDev) {
     window.addEventListener('load', () => {
       navigator.serviceWorker.register('/sw.js').catch((err) => {
@@ -2619,4 +2619,13 @@ function showExileChoice(): void {
     playSfx,
     showToast,
   });
+}
+
+// Throwaway laptop comparison. The sample uses the unsaved practice state.
+if (import.meta.env.DEV && new URLSearchParams(location.search).has('variant')) {
+  const timer = window.setInterval(() => {
+    if (!game.scene.isActive('TitleScene')) return;
+    window.clearInterval(timer);
+    import('./ui/Laptop.prototype').then(module => module.preview());
+  }, 100);
 }
