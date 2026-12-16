@@ -363,7 +363,7 @@ function updateGuildWishBanner(): void {
   // fulfillment flag). When the player dismisses the floating banner,
   // we just hide it globally for the day. The inline wish display in
   // GuildhallScene still shows under the rooms so the wish isn't lost.
-  const inline = wide.matches && document.body.classList.contains('at-home');
+  const inline = wide.matches && document.body.classList.contains('in-town');
   if (!wish || gameState.flags[`wish_day_${gameState.day}`] || (!inline && gameState.flags[`wish_dismissed_${gameState.day}`])) {
     guildWishBanner.style.display = 'none';
     return;
@@ -483,11 +483,13 @@ function refreshDesk(): void {
   if (!gameState || !wide.matches || !document.body.classList.contains('in-town')) return;
   const home = document.body.classList.contains('at-home');
   renderGuildDesk(gameState, guildWishBanner, home ? selectedRoom : undefined);
+  if (!home) (game.scene.getScene('TownMapScene') as TownMapScene).refreshStreet();
 }
 
 function syncDeskInput(): void {
   const blocked = !canUseDesk();
   for (const desk of desks) desk.inert = blocked;
+  document.getElementById('town-street')!.inert = blocked;
   document.body.classList.toggle('desk-blocked', blocked);
 }
 
@@ -529,6 +531,8 @@ for (const desk of desks) {
       navigate('RoomScene', { roomId: enter });
     } else if (cat) {
       showCatPanel(cat);
+    } else if (action === 'board') {
+      eventBus.emit('show-town-overlay');
     } else if (action === 'shop') {
       showFurnitureShop();
     } else if (action === 'cellar') {
@@ -611,6 +615,7 @@ function switchScene(target: string, data?: object): void {
   const inTown = target === 'GuildhallScene' || target === 'TownMapScene';
   document.body.classList.toggle('in-town', inTown);
   document.body.classList.toggle('at-home', target === 'GuildhallScene');
+  document.body.classList.toggle('in-square', target === 'TownMapScene');
   document.body.classList.toggle('on-job', MINIGAME_SCENE_KEYS.has(target));
   if (target !== 'TownMapScene') acceptedJob = null;
   if (target === 'TitleScene') {
@@ -718,7 +723,7 @@ bottomBar.addEventListener('click', (e) => {
   // the cat list visible on top of the new scene. The :not() guard
   // spares the persistent #panel-overlay container in index.html
   // which also has class="panel".
-  overlayLayer.querySelectorAll('.assign-overlay, .conversation-overlay, .result-overlay, .menu-overlay, .town-overlay, .panel:not(#panel-overlay)').forEach((el) => el.remove());
+  overlayLayer.querySelectorAll('.assign-overlay, .conversation-overlay, .result-overlay, .menu-overlay, .town-overlay, .cat-interaction-overlay, .panel:not(#panel-overlay)').forEach((el) => el.remove());
 
   switch (scene) {
     case 'guildhall':
@@ -1041,7 +1046,7 @@ function showCatArrivalScene(name: string, breedName: string, breedId: string, o
 }
 
 // Town overlay (HTML)
-eventBus.on('show-town-overlay', () => {
+eventBus.on('show-town-overlay', (place?: string) => {
   if (!gameState) return;
 
   // Remove any existing town overlay
@@ -1060,7 +1065,28 @@ eventBus.on('show-town-overlay', () => {
 
   const dailyJobs = openOffers(gameState);
 
-  let html = jobBoardHtml(gameState);
+  overlay.addEventListener('click', event => {
+    const btn = (event.target as HTMLElement).closest<HTMLButtonElement>('.town-job-accept');
+    if (!btn || btn.disabled) return;
+    const job = dailyJobs.find(j => j.id === btn.dataset.jobId);
+    if (job) eventBus.emit('job-accept', { job });
+  });
+  let html = jobBoardHtml(gameState, place);
+  if (place) {
+    // Keep the interior open to exploration even when the door has work.
+    overlay.classList.add('place-board');
+    overlay.innerHTML = html + `
+      <button class="desk-action" data-inside>Look inside the ${esc(place).toLowerCase()} ›</button>
+      <button class="square-jobs" data-all>View all jobs →</button>`;
+    overlay.querySelector('[data-inside]')!.addEventListener('click', () => {
+      overlay.remove();
+      eventBus.emit('enter-building', place.toLowerCase());
+    });
+    overlay.querySelector('[data-all]')!.addEventListener('click', () => eventBus.emit('show-town-overlay'));
+    overlay.prepend(closeBtn);
+    overlayLayer.appendChild(overlay);
+    return;
+  }
 
   // Stationed cats
   if (gameState.stationedCats.length > 0) {
@@ -1155,17 +1181,6 @@ eventBus.on('show-town-overlay', () => {
 
   // Merchant sound now plays when the player clicks the merchant
   // sprite in the town scene, not when the overlay opens.
-
-  // Wire up job accept buttons
-  overlay.querySelectorAll('.town-job-accept').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const jobId = btn.getAttribute('data-job-id')!;
-      const job = dailyJobs.find((j) => j.id === jobId);
-      if (job) {
-        eventBus.emit('job-accept', { job });
-      }
-    });
-  });
 
   overlay.querySelectorAll<HTMLButtonElement>('.recall-btn').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -1309,6 +1324,10 @@ eventBus.on('job-accept', ({ job }: { job: JobDef }) => {
   playSfx('job_accept');
   overlayLayer.querySelectorAll('.town-overlay').forEach(el => el.remove());
   acceptedJob = job;
+  if (game.scene.isActive('TownMapScene') && (game.scene.getScene('TownMapScene') as TownMapScene).walkToJob(job)) {
+    syncDeskInput();
+    return;
+  }
   // A fresh walk cancels any outstanding town interaction. The cat still
   // travels to the actual door; no second search through the map is needed.
   switchScene('TownMapScene');

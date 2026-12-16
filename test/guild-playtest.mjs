@@ -130,7 +130,7 @@ try {
       assert.equal(await page.locator('#jobs-desk .stamped').count(), 1);
       assert.equal(await page.locator('#roster-desk .ready').count(), 1);
     }
-    await click('#jobs-desk [data-desk=end]');
+    await click('#guild-desks [data-desk=end]');
     await page.waitForSelector('.dawn-report');
     if (name === 'sokoban') {
       assert.match(await page.locator('.dawn-report').innerText(), /Guild feast/);
@@ -144,12 +144,12 @@ try {
   assert.equal((await save()).day, 4);
   await click('[data-scene=town]');
   await sleep(700);
-  await canvas(105, 584);
+  await page.locator('.street-stray').first().click();
   await click('.recruit-deny');
-  await canvas(105, 584);
+  await page.locator('.street-stray').first().click();
   await page.locator('.recruit-name-input').fill('Moss');
   await click('.recruit-name-submit');
-  for (let i = 0; i < 4; i++) { await sleep(300); await canvas(195, 420); }
+  for (let i = 0; i < 4; i++) { await sleep(300); await page.mouse.click(683, 384); }
   await sleep(900);
   assert.equal((await save()).cats.length, 2);
   await click('#jobs-desk .featured');

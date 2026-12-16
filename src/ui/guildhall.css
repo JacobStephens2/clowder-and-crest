@@ -15,10 +15,10 @@
 .cat-card.selected-cat { border-color:var(--gilt); }
 #guild-desks { display:contents; }
 
-/* Keep the Phaser coordinate space intact. Only the guild overview fills
-   the window. Town, room interaction, and games retain their own cameras. */
+/* The guild and town share a full-width header. Room interactions and
+   games retain their portrait cameras. */
 @media (min-width:960px) and (min-height:600px) {
-  body.at-home {
+  body.in-town {
     --mast:clamp(56px,9vh,76px);
     --hall-width:min(94vw,1580px);
     --hall-gap:clamp(14px,2.1vw,34px);
@@ -30,39 +30,39 @@
   body.at-home::before {
     background-image:linear-gradient(#100d10ad,#1d140ef0),url('/assets/sprites/scenes/town_dusk.png');
   }
-  body.at-home #game-wrapper {
+  body.in-town #game-wrapper {
     background:transparent; box-shadow:none; pointer-events:none; overflow:visible;
   }
-  body.at-home #game-container { visibility:hidden; }
-  body.at-home #overlay-layer {
+  body.in-town #game-container { visibility:hidden; }
+  body.in-town #overlay-layer {
     position:fixed; inset:var(--mast) 0 0; width:min(470px,94vw); margin:auto; height:auto;
   }
-  body.at-home #overlay-layer > :is(.menu-overlay,.panel,.assign-overlay,.conversation-overlay) {
+  body.in-town #overlay-layer > :is(.menu-overlay,.panel,.assign-overlay,.conversation-overlay) {
     border-inline:var(--brass); box-shadow:0 12px 72px #080302b3;
   }
-  body.at-home #status-bar {
+  body.in-town #status-bar {
     position:fixed; inset:0 0 auto; height:var(--mast); padding:0 3vw; border-bottom:var(--brass);
     background:#211817; box-shadow:0 3px 10px #170d08a6; justify-content:flex-end;
     gap:clamp(6px,.76vw,13px); font-size:clamp(14px,1.1vw,18px);
   }
-  body.at-home #status-bar::before {
+  body.in-town #status-bar::before {
     content:'Clowder & Crest'; color:#ffebcb; margin-right:auto; padding-left:clamp(54px,4.7vw,74px);
     background:url('/assets/sprites/crest.png') no-repeat left center / auto 84%; image-rendering:pixelated;
     font-weight:bold; font-size:clamp(19px,1.65vw,28px); line-height:var(--mast);
   }
-  body.at-home #status-bar img { width:36px !important; height:36px !important; }
-  body.at-home #status-chapter { display:none; }
-  body.at-home #status-time { font-size:inherit; }
-  body.at-home #status-time::before { content:'·'; padding-right:.65vw; }
-  body.at-home #status-day { border-left:var(--brass); padding-left:1vw; }
-  body.at-home #status-pause { font-size:15px !important; min-height:36px; min-width:36px; }
-  body.at-home #bottom-bar {
+  body.in-town #status-bar img { width:36px !important; height:36px !important; }
+  body.in-town #status-chapter { display:none; }
+  body.in-town #status-time { font-size:inherit; }
+  body.in-town #status-time::before { content:'·'; padding-right:.65vw; }
+  body.in-town #status-day { border-left:var(--brass); padding-left:1vw; }
+  body.in-town #status-pause { font-size:15px !important; min-height:36px; min-width:36px; }
+  body.in-town #bottom-bar {
     position:fixed; inset:0 0 auto; width:min(31vw,470px); height:var(--mast);
     background:transparent; border:0; padding:0;
   }
-  body.at-home .nav-icon { display:none; }
-  body.at-home .nav-btn { font-size:clamp(15px,1.2vw,19px); color:#e0c7a6; }
-  body.at-home .nav-btn:is(.active,:hover) {
+  body.in-town .nav-icon { display:none; }
+  body.in-town .nav-btn { font-size:clamp(15px,1.2vw,19px); color:#e0c7a6; }
+  body.in-town .nav-btn:is(.active,:hover) {
     box-shadow:inset 0 -3px #ffbb5d; color:#ffce74; background:#37251b65;
   }
   body.at-home #guild-desks {
@@ -209,7 +209,7 @@
   body.at-home.desk-blocked .first-job { display:none; }
 }
 @media (min-width:960px) and (min-height:600px) and ((max-width:1249px) or (max-height:770px)) {
-  body.at-home { --mast:58px; --hall-padding:1.9vh; }
+  body.in-town { --mast:58px; --hall-padding:1.9vh; }
   body.at-home #jobs-desk { padding:14px; }
   body.at-home #jobs-desk .desk-scroll { gap:7px; }
   body.at-home #jobs-desk .offer { padding:6px 10px; gap:2px 7px; }

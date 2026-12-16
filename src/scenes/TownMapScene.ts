@@ -4,6 +4,10 @@ import { DPR, GAME_WIDTH, GAME_HEIGHT, ALL_BREED_IDS, BREED_NAMES } from '../uti
 import { TouchJoystick } from '../ui/touchJoystick';
 import { getGameState, getAcceptedJob, getWorkedCatIds } from '../main';
 import { destination } from '../systems/Approaches';
+import { guildLayout } from '../ui/Guildhall';
+import { TownStreet } from '../ui/TownStreet';
+import { openOffers } from '../systems/Workday';
+import type { JobDef } from '../systems/JobBoard';
 import { getCurrentPhase } from '../systems/DayTimer';
 
 import { playSfx } from '../systems/SfxManager';
@@ -105,6 +109,21 @@ function toWorld(col: number, row: number): { x: number; y: number } {
 }
 
 export class TownMapScene extends Phaser.Scene {
+  private street?: TownStreet;
+
+  refreshStreet() { this.street?.refresh(); }
+
+  // Accept an offer while already in the square without respawning the cat.
+  walkToJob(job: JobDef): boolean {
+    if (!this.street) return false;
+    this.street.visit(destination(job).toLowerCase(), true);
+    return true;
+  }
+
+  update(_time: number, delta: number) {
+    this.street?.update(delta);
+  }
+
   private grid: number[][] = [];
   private playerPos = { col: 4, row: 8 };
   private playerSprite: Phaser.GameObjects.Sprite | null = null;
@@ -141,6 +160,36 @@ export class TownMapScene extends Phaser.Scene {
     this.cameras.main.fadeIn(250, 10, 9, 8);
 
     const save = getGameState();
+    // Only one route and one input surface run at once. Recreate the map
+    // on a layout change, including any pending job held by the session.
+    const layout = guildLayout();
+    const resize = () => this.scene.restart();
+    layout.addEventListener('change', resize);
+    this.events.once('shutdown', () => {
+      layout.removeEventListener('change', resize);
+      this.street?.destroy();
+      this.street = undefined;
+      this.input.enabled = true;
+    });
+    if (layout.matches && save) {
+      this.input.enabled = false;
+      this.cameras.main.setVisible(false);
+      this.street = new TownStreet(save, BUILDINGS, {
+        enter: id => {
+          const building = BUILDINGS.find(b => b.id === id)!;
+          if (id === 'guildhall') eventBus.emit('navigate', 'GuildhallScene');
+          else if (!getAcceptedJob() && openOffers(save).some(j => destination(j) === building.name)) {
+            eventBus.emit('show-town-overlay', building.name);
+          } else this.enterBuilding(building);
+        },
+        greet: cat => this.showCatInteraction(cat),
+      });
+      eventBus.emit('show-ui');
+      eventBus.emit('set-active-tab', 'town');
+      const job = getAcceptedJob();
+      if (job) this.walkToJob(job);
+      return;
+    }
     // Per playtest (2026-04-18): "in the town scene, make it so the
     // cat the player moves around is a cat that still hasn't worked
     // that day." Pick the first unworked cat; fall back to the player
@@ -261,7 +310,6 @@ export class TownMapScene extends Phaser.Scene {
 
     // Clean up timers and tweens when scene stops (prevents memory leaks)
     this.events.once('shutdown', () => {
-      this.input.enabled = true;
       this.time.removeAllEvents();
       this.tweens.killAll();
       this.input.keyboard?.removeAllListeners();
