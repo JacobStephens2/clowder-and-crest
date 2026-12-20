@@ -82,7 +82,7 @@ export interface SaveData {
   dungeonHistory?: DungeonHistory;
   lastPlayedTimestamp?: number;
   /** Total wall-clock playtime in milliseconds, accumulated across all
-   *  sessions. Updated by saveGame() via PlaytimeTracker.commitSessionToSave().
+   *  sessions. Updated by the live checkpoint via PlaytimeTracker.
    *  Old saves backfill to 0 in migrateSaveData. */
   totalPlaytimeMs?: number;
   /** Player's chosen gender for the wildcat. Defaults to 'they' (gender-
@@ -424,41 +424,18 @@ export function getPlayerPronouns(save: SaveData | null | undefined): Pronouns {
   return                     { subj: 'they', obj: 'them', poss: 'their', possPron: 'theirs', reflex: 'themself', s: ''  };
 }
 
-let saveFailCount = 0;
-
-export function saveGame(data: SaveData): void {
-  try {
-    // Roll the in-flight playtime into the save before writing the mirror.
-    commitSessionToSave(data);
-    data.lastPlayedTimestamp = Date.now();
-    writeSaveMirror(data);
-    saveFailCount = 0;
-  } catch (e) {
-    saveFailCount++;
-    console.error('Failed to save game:', e);
-    // Notify player on first failure (avoid spamming)
-    if (saveFailCount === 1) {
-      const warn = document.createElement('div');
-      warn.className = 'toast';
-      warn.style.color = '#cc6666';
-      warn.textContent = 'Save failed — storage may be full. Export your save from the menu.';
-      document.getElementById('overlay-layer')?.appendChild(warn);
-      setTimeout(() => warn.remove(), 5000);
-    }
-  }
-}
-
 /** Refresh the compatibility copy after the numbered checkpoint is available. */
 export function refreshSaveMirror(data: SaveData): void {
+  writeSaveMirror(data);
+}
+
+function writeSaveMirror(checkpoint: SaveData | string): void {
   try {
-    writeSaveMirror(data);
+    const serialized = typeof checkpoint === 'string' ? checkpoint : JSON.stringify(checkpoint);
+    localStorage.setItem(SAVE_KEY, serialized);
   } catch (e) {
     console.warn('Could not refresh the compatibility save:', e);
   }
-}
-
-function writeSaveMirror(data: SaveData): void {
-  localStorage.setItem(SAVE_KEY, JSON.stringify(data));
 }
 
 export function loadGame(): SaveData | null {
@@ -482,17 +459,21 @@ export function hasSave(): boolean {
 // ── Multi-slot save support ──
 const SLOT_PREFIX = 'clowder_save_slot_';
 
-export function saveToSlot(slot: number, data: SaveData): void {
+/** Commit the live guild to Continue's checkpoint before refreshing the mirror. */
+export function writeLiveCheckpoint(slot: number, data: SaveData): boolean {
+  let serialized: string;
   try {
-    // Same playtime commit hook as saveGame — both functions are
-    // "persist the game state to storage" entry points and either
-    // can land mid-session.
     commitSessionToSave(data);
     data.lastPlayedTimestamp = Date.now();
-    localStorage.setItem(`${SLOT_PREFIX}${slot}`, JSON.stringify(data));
+    serialized = JSON.stringify(data);
+    if (serialized === undefined) throw new TypeError('The live guild could not be serialized');
+    localStorage.setItem(`${SLOT_PREFIX}${slot}`, serialized);
   } catch (e) {
     console.error(`Failed to save to slot ${slot}:`, e);
+    return false;
   }
+  writeSaveMirror(serialized);
+  return true;
 }
 
 /** Write an incoming checkpoint without charging it for the outgoing session. */

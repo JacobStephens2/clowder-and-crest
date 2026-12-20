@@ -615,6 +615,13 @@ html, body {
   pointer-events: none;
 }
 
+.toast.save-failure {
+  z-index: 10000;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  color: #e28f8f;
+}
+
 @keyframes toastIn {
   from { opacity: 0; transform: translateX(-50%) translateY(-10px); }
   to { opacity: 1; transform: translateX(-50%) translateY(0); }

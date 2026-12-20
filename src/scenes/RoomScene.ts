@@ -1,9 +1,8 @@
 import Phaser from 'phaser';
 import { eventBus } from '../utils/events';
 import { DPR, GAME_WIDTH, GAME_HEIGHT, BREED_COLORS, BREED_NAMES } from '../utils/constants';
-import { getGameState } from '../main';
+import { getGameState, saveGame } from '../main';
 import type { SaveData } from '../systems/SaveManager';
-import { saveGame } from '../systems/SaveManager';
 import { isCatStationed } from '../systems/Economy';
 import { addBondPoints } from '../systems/BondSystem';
 import { getDailyWish } from '../systems/GameSystems';
@@ -528,9 +527,8 @@ export class RoomScene extends Phaser.Scene {
                   }
                 }
                 // Stat boost from furniture (once per day per furniture type)
-                const save = getGameState();
-                const playerCat = save?.cats.find((c) => c.isPlayer);
-                if (save && playerCat && interaction.stat) {
+                const playerCat = save.cats.find((c) => c.isPlayer);
+                if (playerCat && interaction.stat) {
                   const boostKey = `furniture_boost_${f.furnitureId}_day_${save.day}`;
                   if (!save.flags[boostKey]) {
                     save.flags[boostKey] = true;
@@ -570,12 +568,9 @@ export class RoomScene extends Phaser.Scene {
         if (grid.col >= 0 && grid.col < GRID_COLS && grid.row >= 0 && grid.row < GRID_ROWS) {
           f.gridX = grid.col;
           f.gridY = grid.row;
-          const save = getGameState();
-          if (save) saveGame(save);
+          saveGame(save);
           this.scene.restart({ roomId: this.roomId });
         } else {
-          const save = getGameState();
-          if (!save) { this.scene.restart({ roomId: this.roomId }); return; }
           const otherRooms = save.rooms.filter((r) => r.unlocked && r.id !== this.roomId);
           if (otherRooms.length === 0) { this.scene.restart({ roomId: this.roomId }); return; }
 
@@ -683,7 +678,7 @@ export class RoomScene extends Phaser.Scene {
       if (isPlayer) {
         this.spawnPlayerCat(cat, startTile);
       } else {
-        this.spawnWanderingCat(cat, startTile, i);
+        this.spawnWanderingCat(save, cat, startTile, i);
       }
     });
   }
@@ -916,7 +911,7 @@ export class RoomScene extends Phaser.Scene {
     });
   }
 
-  private spawnWanderingCat(cat: SaveData['cats'][number], startTile: { col: number; row: number }, index: number): void {
+  private spawnWanderingCat(save: SaveData, cat: SaveData['cats'][number], startTile: { col: number; row: number }, index: number): void {
     const { x, y } = toWorld(startTile.col, startTile.row);
     const hasSprite = BREEDS_WITH_SPRITES.has(cat.breed);
 
@@ -997,49 +992,46 @@ export class RoomScene extends Phaser.Scene {
           onComplete: () => heart.destroy(),
         });
         // Bond points + toast
-        const save = getGameState();
-        if (save) {
-          const playerCat = save.cats.find((c) => c.id === 'player_wildcat');
-          if (playerCat) {
-            addBondPoints(save, playerCat.breed, cat.breed, 1);
+        const playerCat = save.cats.find((c) => c.id === 'player_wildcat');
+        if (playerCat) {
+          addBondPoints(save, playerCat.breed, cat.breed, 1);
 
-            // "Wants to play with a friend" wishes should fulfill from
-            // a real cat-to-cat interaction, not just from spending fish.
-            // Per user request: "wishes to play with friends shouldn't
-            // only cost fish, but should require going into a room and
-            // clicking another cat to have a moment with that cat".
-            // If the active daily wish is the play-with-friend wish AND
-            // either participant is the wishing cat, mark it fulfilled
-            // and grant its mood/bond reward.
-            const wish = getDailyWish(save.day, save.cats, save.furniture.map((f) => f.furnitureId));
-            if (wish && !save.flags[`wish_day_${save.day}`] && wish.wish === 'wants to play with a friend') {
-              if (wish.catId === playerCat.id || wish.catId === cat.id) {
-                save.flags[`wish_day_${save.day}`] = true;
-                const wishCat = save.cats.find((c) => c.id === wish.catId);
-                if (wishCat && wish.reward.includes('mood')) wishCat.mood = 'happy';
-                if (wish.reward.includes('bond')) {
-                  for (const other of save.cats) {
-                    if (wishCat && other.id !== wishCat.id) addBondPoints(save, wishCat.breed, other.breed, 2);
-                  }
+          // "Wants to play with a friend" wishes should fulfill from
+          // a real cat-to-cat interaction, not just from spending fish.
+          // Per user request: "wishes to play with friends shouldn't
+          // only cost fish, but should require going into a room and
+          // clicking another cat to have a moment with that cat".
+          // If the active daily wish is the play-with-friend wish AND
+          // either participant is the wishing cat, mark it fulfilled
+          // and grant its mood/bond reward.
+          const wish = getDailyWish(save.day, save.cats, save.furniture.map((f) => f.furnitureId));
+          if (wish && !save.flags[`wish_day_${save.day}`] && wish.wish === 'wants to play with a friend') {
+            if (wish.catId === playerCat.id || wish.catId === cat.id) {
+              save.flags[`wish_day_${save.day}`] = true;
+              const wishCat = save.cats.find((c) => c.id === wish.catId);
+              if (wishCat && wish.reward.includes('mood')) wishCat.mood = 'happy';
+              if (wish.reward.includes('bond')) {
+                for (const other of save.cats) {
+                  if (wishCat && other.id !== wishCat.id) addBondPoints(save, wishCat.breed, other.breed, 2);
                 }
               }
             }
-
-            saveGame(save);
-            // Per playtest (2026-04-18): "when I'm in a room scene
-            // and I click another cat, the cats share a moment and I
-            // get redirected to the Town scene." The check-conversation
-            // event fires checkAndShowConversation which navigates to
-            // TownMapScene after the dialogue. Removed the immediate
-            // trigger from the room — conversations will fire naturally
-            // when the player next enters the town or ends a job.
           }
+
+          saveGame(save);
+          // Per playtest (2026-04-18): "when I'm in a room scene
+          // and I click another cat, the cats share a moment and I
+          // get redirected to the Town scene." The check-conversation
+          // event fires checkAndShowConversation which navigates to
+          // TownMapScene after the dialogue. Removed the immediate
+          // trigger from the room — conversations will fire naturally
+          // when the player next enters the town or ends a job.
         }
         const actionText = document.createElement('div');
         actionText.className = 'toast';
         // The player IS the wildcat, so "your wildcat" reads as a third
         // party. Use the player's actual name (or "you" as fallback).
-        const playerName = getGameState()?.playerCatName ?? 'you';
+        const playerName = save.playerCatName;
         actionText.textContent = `${cat.name} and ${playerName} share a moment.`;
         document.getElementById('overlay-layer')?.appendChild(actionText);
         setTimeout(() => actionText.remove(), 2500);

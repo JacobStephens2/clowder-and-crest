@@ -1,6 +1,6 @@
 import {
   createDefaultSave, deleteSave, deleteSlot, installSaveInSlot, loadFromSlot,
-  refreshSaveMirror, saveGame as rawSaveGame, saveToSlot, type SaveData,
+  refreshSaveMirror, writeLiveCheckpoint, type SaveData,
 } from './SaveManager';
 import { isRestDay } from './ProgressionManager';
 import { pauseDayTimer, startDayTimer, stopDayTimer, updateTimeDisplay } from './DayTimer';
@@ -14,7 +14,7 @@ export interface SessionFlowDeps {
   playIntroStory: (catName: string, gender: 'male' | 'female', onComplete: () => void) => void;
   showTutorial: () => void;
   showGuildReport: (save: SaveData) => void;
-  showToast: (message: string) => void;
+  showToast: (message: string, kind?: 'save-failure') => void;
   updateStatusBar: () => void;
   startBgm: () => void;
   clearTransientState: () => void;
@@ -43,6 +43,7 @@ export interface SessionFlowApi {
 export function initSessionFlow(deps: SessionFlowDeps): SessionFlowApi {
   let activeSlot = 1;
   let pendingIntro: SaveData | null = null;
+  let liveSaveFailed = false;
 
   const isActiveSave = (slot: number, save: SaveData | null): boolean =>
     activeSlot === slot && deps.getGameState() === save;
@@ -54,9 +55,11 @@ export function initSessionFlow(deps: SessionFlowDeps): SessionFlowApi {
   };
 
   const saveGame = (save: SaveData): void => {
-    if (save.flags.titleDemoState === true) return;
-    rawSaveGame(save);
-    saveToSlot(activeSlot, save);
+    if (deps.getGameState() !== save || save.flags.titleDemoState === true) return;
+    const written = writeLiveCheckpoint(activeSlot, save);
+    const shouldWarn = !written && !liveSaveFailed;
+    liveSaveFailed = !written;
+    if (shouldWarn) deps.showToast('Save failed — storage may be full. Export your save from the menu.', 'save-failure');
   };
 
   const clearCurrentSave = (): void => {
