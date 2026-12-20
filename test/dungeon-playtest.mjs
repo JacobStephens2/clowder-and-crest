@@ -12,11 +12,10 @@
 // signal handlers, finally cleanup, recommended outer `timeout 150s`).
 
 import { chromium } from 'playwright';
-import { spawn } from 'node:child_process';
-import { setTimeout as wait } from 'node:timers/promises';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { startPlaytestServer } from './helpers/PlaytestServer.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -24,7 +23,6 @@ const SCREENSHOT_DIR = path.join(__dirname, 'screenshots', 'dungeon');
 const SAVE_PATH = path.join(__dirname, 'test_saves/test-save-everything-unlocked.json');
 fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
 
-const BASE = 'http://localhost:3200';
 const HARD_TIMEOUT_MS = 90_000;
 
 const hardKill = setTimeout(() => {
@@ -37,18 +35,9 @@ hardKill.unref();
 let browser = null;
 let server = null;
 
-function killServerTree(signal = 'SIGTERM') {
-  if (!server || server.killed) return;
-  try {
-    process.kill(-server.pid, signal);
-  } catch {
-    try { server.kill(signal); } catch {}
-  }
-}
-
 function emergencyCleanup() {
   try { browser?.close(); } catch {}
-  killServerTree('SIGKILL');
+  server?.kill();
 }
 process.on('SIGINT', () => { emergencyCleanup(); process.exit(130); });
 process.on('SIGTERM', () => { emergencyCleanup(); process.exit(143); });
@@ -68,18 +57,6 @@ async function shot(page, label) {
   console.log(`  [${n}] ${label}`);
 }
 
-async function waitForServer(url, timeoutMs = 30_000) {
-  const start = Date.now();
-  while (Date.now() - start < timeoutMs) {
-    try {
-      const res = await fetch(url);
-      if (res.ok) return true;
-    } catch {}
-    await wait(500);
-  }
-  throw new Error('Dev server not ready');
-}
-
 async function loadTestSave(page) {
   const save = JSON.parse(fs.readFileSync(SAVE_PATH, 'utf-8'));
   save.flags = { ...save.flags, tutorial_complete: true, clowder_intro_shown: true };
@@ -93,14 +70,8 @@ async function loadTestSave(page) {
 
 async function main() {
   console.log('Starting Vite dev server...');
-  server = spawn('npm', ['run', 'dev'], {
-    stdio: ['ignore', 'pipe', 'pipe'],
-    cwd: ROOT,
-    detached: true,
-  });
-  server.stdout?.on('data', () => {});
-  server.stderr?.on('data', () => {});
-  await waitForServer(BASE);
+  server = startPlaytestServer(ROOT);
+  const origin = await server.origin;
 
   browser = await chromium.launch({ headless: true });
   const ctx = await browser.newContext({
@@ -108,6 +79,9 @@ async function main() {
     deviceScaleFactor: 2,
   });
   const page = await ctx.newPage();
+  await page.route('https://analytics.stephens.page/**', (route) => route.fulfill({ body: '' }));
+  await page.route('**/api/auth/me', (route) => route.fulfill({ json: { user: null } }));
+  await page.route(`${origin}/fixture`, (route) => route.fulfill({ contentType: 'text/html', body: '<title>Save fixture</title>' }));
 
   const consoleErrors = [];
   page.on('console', (msg) => {
@@ -129,26 +103,24 @@ async function main() {
     if (!ok) allPass = false;
   }
 
-  try {
-    await page.goto(BASE, { waitUntil: 'domcontentloaded' });
-    await loadTestSave(page);
-    await page.reload({ waitUntil: 'networkidle' });
-    await wait(4000);
+  async function continueSlot(slot) {
+    await page.waitForFunction(() => window.__clowderGame?.scene.isActive('TitleScene'));
+    await page.evaluate(() => new Promise((resolve) => window.__clowderGame.events.once('postrender', resolve)));
+    const canvas = await page.locator('#game-container canvas').boundingBox();
+    await page.mouse.click(canvas.x + canvas.width / 2, canvas.y + 470 / 844 * canvas.height);
+    await page.locator(`.slot-btn[data-slot="${slot}"]`).click();
+    await page.waitForFunction(() => window.__clowderGame.scene.isActive('GuildhallScene'));
+  }
 
+  try {
+    await page.goto(`${origin}/fixture`);
+    await loadTestSave(page);
+    await page.goto(origin);
     // Navigate through the title flow to populate main.ts's gameState
     // module variable. The dungeon scene's startDungeon depends on
     // getGameState() returning a valid save, which only happens after the
     // continue/slot flow runs.
-    const canvas = await page.$('#game-container canvas');
-    const box = await canvas.boundingBox();
-    const clickAt = async (x, y) => {
-      await page.mouse.click(box.x + (x / 390) * box.width, box.y + (y / 844) * box.height);
-    };
-    await clickAt(195, 470); // Continue
-    await wait(800);
-    const slotBtn = await page.$('.slot-btn');
-    if (slotBtn) await slotBtn.click();
-    await wait(2500);
+    await continueSlot(1);
 
     // Verify gameState is now populated by checking via the debug hook
     const gameStateOk = await page.evaluate(async () => {
@@ -378,9 +350,7 @@ async function main() {
   } finally {
     try { await browser?.close(); } catch (e) { console.error('browser close failed:', e?.message); }
     browser = null;
-    killServerTree('SIGTERM');
-    await wait(500);
-    killServerTree('SIGKILL');
+    await server.close();
     server = null;
   }
 
