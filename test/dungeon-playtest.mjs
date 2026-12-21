@@ -12,11 +12,10 @@
 // signal handlers, finally cleanup, recommended outer `timeout 150s`).
 
 import { chromium } from 'playwright';
-import { spawn } from 'node:child_process';
-import { setTimeout as wait } from 'node:timers/promises';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { startPlaytestServer } from './helpers/PlaytestServer.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -24,7 +23,6 @@ const SCREENSHOT_DIR = path.join(__dirname, 'screenshots', 'dungeon');
 const SAVE_PATH = path.join(__dirname, 'test_saves/test-save-everything-unlocked.json');
 fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
 
-const BASE = 'http://localhost:3200';
 const HARD_TIMEOUT_MS = 90_000;
 
 const hardKill = setTimeout(() => {
@@ -37,18 +35,9 @@ hardKill.unref();
 let browser = null;
 let server = null;
 
-function killServerTree(signal = 'SIGTERM') {
-  if (!server || server.killed) return;
-  try {
-    process.kill(-server.pid, signal);
-  } catch {
-    try { server.kill(signal); } catch {}
-  }
-}
-
 function emergencyCleanup() {
   try { browser?.close(); } catch {}
-  killServerTree('SIGKILL');
+  server?.kill();
 }
 process.on('SIGINT', () => { emergencyCleanup(); process.exit(130); });
 process.on('SIGTERM', () => { emergencyCleanup(); process.exit(143); });
@@ -68,39 +57,22 @@ async function shot(page, label) {
   console.log(`  [${n}] ${label}`);
 }
 
-async function waitForServer(url, timeoutMs = 30_000) {
-  const start = Date.now();
-  while (Date.now() - start < timeoutMs) {
-    try {
-      const res = await fetch(url);
-      if (res.ok) return true;
-    } catch {}
-    await wait(500);
-  }
-  throw new Error('Dev server not ready');
-}
-
 async function loadTestSave(page) {
   const save = JSON.parse(fs.readFileSync(SAVE_PATH, 'utf-8'));
   save.flags = { ...save.flags, tutorial_complete: true, clowder_intro_shown: true };
   // Make sure chapter is high enough to access the dungeon
   save.chapter = Math.max(save.chapter ?? 1, 5);
   await page.evaluate((s) => {
-    localStorage.setItem('clowder_save_slot_1', s);
-    localStorage.setItem('clowder_save', s);
+    const otherGuild = { ...JSON.parse(s), playerCatName: 'Fern' };
+    localStorage.setItem('clowder_save_slot_1', JSON.stringify(otherGuild));
+    localStorage.setItem('clowder_save_slot_2', s);
   }, JSON.stringify(save));
 }
 
 async function main() {
   console.log('Starting Vite dev server...');
-  server = spawn('npm', ['run', 'dev'], {
-    stdio: ['ignore', 'pipe', 'pipe'],
-    cwd: ROOT,
-    detached: true,
-  });
-  server.stdout?.on('data', () => {});
-  server.stderr?.on('data', () => {});
-  await waitForServer(BASE);
+  server = startPlaytestServer(ROOT);
+  const origin = await server.origin;
 
   browser = await chromium.launch({ headless: true });
   const ctx = await browser.newContext({
@@ -108,6 +80,9 @@ async function main() {
     deviceScaleFactor: 2,
   });
   const page = await ctx.newPage();
+  await page.route('https://analytics.stephens.page/**', (route) => route.fulfill({ body: '' }));
+  await page.route('**/api/auth/me', (route) => route.fulfill({ json: { user: null } }));
+  await page.route(`${origin}/fixture`, (route) => route.fulfill({ contentType: 'text/html', body: '<title>Save fixture</title>' }));
 
   const consoleErrors = [];
   page.on('console', (msg) => {
@@ -129,26 +104,24 @@ async function main() {
     if (!ok) allPass = false;
   }
 
-  try {
-    await page.goto(BASE, { waitUntil: 'domcontentloaded' });
-    await loadTestSave(page);
-    await page.reload({ waitUntil: 'networkidle' });
-    await wait(4000);
+  async function continueSlot(slot) {
+    await page.waitForFunction(() => window.__clowderGame?.scene.isActive('TitleScene'));
+    await page.evaluate(() => new Promise((resolve) => window.__clowderGame.events.once('postrender', resolve)));
+    const canvas = await page.locator('#game-container canvas').boundingBox();
+    await page.mouse.click(canvas.x + canvas.width / 2, canvas.y + 470 / 844 * canvas.height);
+    await page.locator(`.slot-btn[data-slot="${slot}"]`).click();
+    await page.waitForFunction(() => window.__clowderGame.scene.isActive('GuildhallScene'));
+  }
 
+  try {
+    await page.goto(`${origin}/fixture`);
+    await loadTestSave(page);
+    await page.goto(origin);
     // Navigate through the title flow to populate main.ts's gameState
     // module variable. The dungeon scene's startDungeon depends on
     // getGameState() returning a valid save, which only happens after the
     // continue/slot flow runs.
-    const canvas = await page.$('#game-container canvas');
-    const box = await canvas.boundingBox();
-    const clickAt = async (x, y) => {
-      await page.mouse.click(box.x + (x / 390) * box.width, box.y + (y / 844) * box.height);
-    };
-    await clickAt(195, 470); // Continue
-    await wait(800);
-    const slotBtn = await page.$('.slot-btn');
-    if (slotBtn) await slotBtn.click();
-    await wait(2500);
+    await continueSlot(2);
 
     // Verify gameState is now populated by checking via the debug hook
     const gameStateOk = await page.evaluate(async () => {
@@ -207,10 +180,14 @@ async function main() {
       game.scene.start('DungeonRunScene');
       // Get the cat to start a dungeon with
       const sceneInst = game.scene.getScene('DungeonRunScene');
-      const save = JSON.parse(localStorage.getItem('clowder_save_slot_1'));
-      const cat = save.cats[0];
+      const slotKey = 'clowder_save_slot_2';
+      const save = JSON.parse(localStorage.getItem(slotKey));
+      const { getGameState } = await import('/src/main.ts');
+      const liveSave = getGameState();
       // Call startDungeon directly (it's a private method but accessible)
-      sceneInst.startDungeon(cat);
+      sceneInst.startDungeon(liveSave.cats[0], liveSave);
+      // Read in the same turn as start, before any scheduled autosave.
+      const persisted = JSON.parse(localStorage.getItem(slotKey));
       // Now activeDungeon should be set; sample its state
       const before = mod.getActiveDungeon();
       const beforeHp = before.hp;
@@ -239,8 +216,15 @@ async function main() {
       mod.applyDungeonUpgrade('whetstone');
       const afterWhetstone = { pendingWhetstone: mod.getActiveDungeon().pendingWhetstone };
 
-      return { beforeHp, beforeMaxHp, afterBandage, afterRations, afterLantern, afterWhetstone };
+      return {
+        beforeHp, beforeMaxHp, afterBandage, afterRations, afterLantern, afterWhetstone,
+        previousRuns: save.dungeonHistory?.totalRuns ?? 0,
+        persistedRuns: persisted.dungeonHistory?.totalRuns,
+      };
     });
+    console.log(`  Slot 2 run count at start: ${upgradeCheck.previousRuns} → ${upgradeCheck.persistedRuns}`);
+    check('Starting a run immediately persists its history in slot 2',
+      upgradeCheck.persistedRuns === upgradeCheck.previousRuns + 1);
     console.log(`  Bandage: hp ${upgradeCheck.beforeHp} → ${upgradeCheck.afterBandage.hp} (clamped to maxHp)`);
     console.log(`  Field Rations: hp ${upgradeCheck.beforeHp - 1} → ${upgradeCheck.afterRations.hp}, maxHp ${upgradeCheck.beforeMaxHp} → ${upgradeCheck.afterRations.maxHp}`);
     console.log(`  Lantern lanternFloorsLeft = ${upgradeCheck.afterLantern.lanternFloorsLeft}`);
@@ -317,31 +301,13 @@ async function main() {
     check('Inactive second_wind can still appear',
       exclusionCheck.second_wind > 0);
 
-    // ── 7. Run history persists in SaveData ──
-    // Read from the live in-memory gameState, not localStorage — startDungeon
-    // mutates the in-memory save and calls saveGame, which writes to the
-    // legacy single-save key. The slot key isn't kept in sync at runtime.
-    console.log('\n=== Run history fields exist in SaveData ===');
-    const historyCheck = await page.evaluate(async () => {
-      const mod = await import('/src/main.ts');
-      const save = mod.getGameState();
-      return {
-        hasHistory: save?.dungeonHistory != null,
-        history: save?.dungeonHistory,
-      };
-    });
-    console.log(`  dungeonHistory: ${JSON.stringify(historyCheck.history)}`);
-    check('SaveData has dungeonHistory after starting a run', historyCheck.hasHistory === true);
-    check('totalRuns incremented after startDungeon',
-      historyCheck.history?.totalRuns >= 1);
-
     // ── 8. Reactive narrative differs between first run and repeat ──
     console.log('\n=== Reactive narrative differs by run history ===');
     const narrativeCheck = await page.evaluate(async () => {
       const game = window.__clowderGame;
       const sceneInst = game.scene.getScene('DungeonRunScene');
       // Get a cat for the test
-      const save = JSON.parse(localStorage.getItem('clowder_save_slot_1'));
+      const save = JSON.parse(localStorage.getItem('clowder_save_slot_2'));
       const cat = save.cats[0];
 
       // Build "first attempt" intro
@@ -375,12 +341,28 @@ async function main() {
       JSON.stringify(narrativeCheck.failIntro) !== JSON.stringify(narrativeCheck.clearIntro));
 
     await shot(page, 'final');
+
+    const navigate = (key) => page.evaluate(async (scene) => {
+      const { eventBus } = await import('/src/utils/events.ts');
+      eventBus.emit('navigate', scene);
+    }, key);
+    await navigate('GuildhallScene');
+    await page.locator('[data-scene="menu"]').click();
+    await page.locator('#menu-quit-title').click();
+    await continueSlot(1);
+    await navigate('DungeonRunScene');
+    await page.waitForFunction(() => window.__clowderGame.scene.isActive('DungeonRunScene'));
+    const switchedGuild = await page.evaluate(async () => {
+      const { getGameState } = await import('/src/main.ts');
+      const { isDungeonRun } = await import('/src/scenes/DungeonRunScene.ts');
+      return { name: getGameState().playerCatName, hasRun: isDungeonRun() };
+    });
+    check('Opening the Dungeon after a guild switch starts at cat selection',
+      switchedGuild.name === 'Fern' && !switchedGuild.hasRun);
   } finally {
     try { await browser?.close(); } catch (e) { console.error('browser close failed:', e?.message); }
     browser = null;
-    killServerTree('SIGTERM');
-    await wait(500);
-    killServerTree('SIGKILL');
+    await server.close();
     server = null;
   }
 

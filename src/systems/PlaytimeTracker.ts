@@ -2,8 +2,8 @@
 //
 // The total persists in SaveData.totalPlaytimeMs. This module owns the
 // in-memory "current session start" timestamp and exposes start / pause /
-// commit / live-read primitives. saveGame() in SaveManager calls
-// commitSession() on every save so the running session's elapsed time
+// commit / live-read primitives. The live checkpoint commits playtime
+// on every save so the running session's elapsed time
 // folds into the save's running total — that means we never lose more
 // than one save's worth of session time on a crash, which for a playtime
 // stat is fine.
@@ -41,9 +41,7 @@ export function getCurrentSessionMs(): number {
   return Date.now() - sessionStartTime;
 }
 
-/** Returns true if the session timer is currently counting. Used by
- *  saveGame to decide whether commitSession needs to roll over the
- *  current session's elapsed time. */
+/** Returns true if the session timer is currently counting. */
 export function isPlaytimeRunning(): boolean {
   return sessionStartTime !== null;
 }
@@ -52,9 +50,7 @@ export function isPlaytimeRunning(): boolean {
  *  total, then restart the session timer so the next chunk starts from
  *  zero. Idempotent — no-op when the timer isn't running.
  *
- *  Called from saveGame() in SaveManager. Keeping this commit logic in
- *  one chokepoint means we don't have to remember to wire it at every
- *  save call site in main.ts. */
+ *  The live checkpoint calls this before serializing the save. */
 export function commitSessionToSave(save: { totalPlaytimeMs?: number }): void {
   if (sessionStartTime === null) return;
   const now = Date.now();

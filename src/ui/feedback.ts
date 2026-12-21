@@ -5,12 +5,13 @@ import { getGuildFocusLines } from '../systems/GuildFocus';
 import type { SaveData } from '../systems/SaveManager';
 import { esc, textFromEsc } from '../utils/helpers';
 
-export function showToast(overlayLayer: HTMLElement, message: string, durationMs = 2500): void {
+export function showToast(overlayLayer: HTMLElement, message: string, durationMs = 2500): HTMLDivElement {
   const toast = document.createElement('div');
   toast.className = 'toast';
   toast.textContent = textFromEsc(message);
   overlayLayer.appendChild(toast);
   setTimeout(() => toast.remove(), durationMs);
+  return toast;
 }
 
 interface DayRecap {
