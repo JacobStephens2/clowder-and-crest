@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { hasSave, loadGame, getSlotSummary, loadFromSlot, saveToSlot, deleteSlot, pruneExpiredBackups, getRecentBackup, restoreBackup, validateAndSanitizeSave } from '../systems/SaveManager';
+import { hasSave, loadGame, getSlotSummary, loadFromSlot, installSaveInSlot, deleteSlot, pruneExpiredBackups, getRecentBackup, restoreBackup, validateAndSanitizeSave } from '../systems/SaveManager';
 import type { SessionFlowApi } from '../systems/SessionFlow';
 import { switchToTrackset } from '../systems/MusicManager';
 import { eventBus } from '../utils/events';
@@ -225,7 +225,7 @@ export class TitleScene extends Phaser.Scene {
     // Migrate legacy save to slot 1 if needed
     if (hasLegacy && getSlotSummary(1).status === 'empty') {
       const legacy = loadGame();
-      if (legacy) saveToSlot(1, legacy);
+      if (legacy) installSaveInSlot(1, legacy);
     }
 
     const anySlotUsed = [1, 2, 3].some((s) => getSlotSummary(s).status !== 'empty');

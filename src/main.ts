@@ -22,7 +22,7 @@ import { CourierRunScene } from './scenes/CourierRunScene';
 import { RoofScoutScene } from './scenes/RoofScoutScene';
 import { BuildingInteriorScene } from './scenes/BuildingInteriorScene';
 import { TownMapScene } from './scenes/TownMapScene';
-import { DungeonRunScene, getActiveDungeon, isDungeonRun } from './scenes/DungeonRunScene';
+import { clearDungeonRun, DungeonRunScene, getActiveDungeon, isDungeonRun } from './scenes/DungeonRunScene';
 import { eventBus } from './utils/events';
 import { DPR, GAME_WIDTH, GAME_HEIGHT, BREED_COLORS, BREED_NAMES, STAT_NAMES, ALL_BREED_IDS, SCENES } from './utils/constants';
 import { esc } from './utils/helpers';
@@ -75,6 +75,11 @@ let activeApproach: Approach | undefined;
 
 export function getGameState(): SaveData | null {
   return gameState;
+}
+
+function setGameState(save: SaveData | null): void {
+  if (gameState !== save) clearDungeonRun();
+  gameState = save;
 }
 
 /** Per playtest (2026-04-18): "in the town scene, make it so the
@@ -283,8 +288,15 @@ const statusFish = document.getElementById('status-fish')!;
 const statusDay = document.getElementById('status-day')!;
 const statusChapter = document.getElementById('status-chapter')!;
 
-function showToast(message: string): void {
-  renderToast(overlayLayer, message);
+function showToast(message: string, kind?: 'save-failure'): void {
+  if (kind === 'save-failure') {
+    // Story overlays are rooted at the body and cover the ordinary toast layer.
+    const toast = renderToast(document.body, message, 5000);
+    toast.classList.add('save-failure');
+    toast.setAttribute('role', 'alert');
+  } else {
+    renderToast(overlayLayer, message);
+  }
 }
 
 // ──── Pause Button ────
@@ -675,9 +687,7 @@ function navigate(target: string, data?: object): void {
 eventBus.on('navigate', navigate);
 
 // The title-screen Day of Rest uses temporary state for its practice catalogue.
-eventBus.on('set-transient-game-state', (save: SaveData | null) => {
-  gameState = save;
-});
+eventBus.on('set-transient-game-state', setGameState);
 
 eventBus.on('hide-ui', () => {
   statusBar.style.display = 'none';
@@ -748,7 +758,7 @@ bottomBar.addEventListener('click', (e) => {
 const sessionFlow = initSessionFlow({
   overlayLayer,
   getGameState: () => gameState,
-  setGameState: (save) => { gameState = save; },
+  setGameState,
   switchScene: navigate,
   playIntroStory: (catName, gender, onComplete) => showIntroStory(catName, gender, onComplete, { playSfx }),
   showTutorial: () => {
@@ -771,10 +781,10 @@ const sessionFlow = initSessionFlow({
   getOfflineStationedEarnings: calculateOfflineStationedEarnings,
   getDailyUpkeep: calculateDailyUpkeep,
 });
-const saveGame = sessionFlow.saveGame;
+export const saveGame = sessionFlow.saveGame;
 initPanels({
   getGameState: () => gameState,
-  setGameState: (s) => { gameState = s; },
+  setGameState,
   overlayLayer,
   saveGame,
   showToast,
@@ -1381,7 +1391,7 @@ eventBus.on('puzzle-complete', ({ puzzleId, moves, minMoves, stars, jobId, catId
           // synchronously when it runs.
           const stub = createDefaultSave('Demo');
           stub.flags.titleDemoState = true;
-          gameState = stub;
+          setGameState(stub);
           setPendingTitleDayOfRestReopen(true);
           switchScene('TitleScene');
           // Belt-and-suspenders: if TitleScene.create() didn't consume
@@ -1646,7 +1656,7 @@ eventBus.on('puzzle-quit', ({ jobId, catId }: any = {}) => {
           // no setTimeout race.
           const stub = createDefaultSave('Demo');
           stub.flags.titleDemoState = true;
-          gameState = stub;
+          setGameState(stub);
           setPendingTitleDayOfRestReopen(true);
           switchScene('TitleScene');
           setTimeout(() => {

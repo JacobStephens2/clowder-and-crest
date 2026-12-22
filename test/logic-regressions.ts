@@ -3,6 +3,7 @@ import { mock } from 'node:test';
 import { esc } from '../src/utils/helpers.ts';
 import type { SaveData } from '../src/systems/SaveManager.ts';
 import { MemoryStorage } from './helpers/MemoryStorage';
+import { seedSaveSlot } from './helpers/seedSaveSlot';
 
 const localStorageMock = new MemoryStorage();
 const statusTime = { textContent: '' };
@@ -20,7 +21,7 @@ const timer = await import('../src/systems/DayTimer.ts');
 const { initSessionFlow } = await import('../src/systems/SessionFlow.ts');
 const { calculateOfflineStationedEarnings, calculateDailyUpkeep } = await import('../src/systems/GuildMetrics.ts');
 
-const { createDefaultSave, loadFromSlot, loadGame, validateAndSanitizeSave, deleteSlot, getRecentBackup, restoreBackup, pruneExpiredBackups, saveToSlot } = saveModule;
+const { createDefaultSave, loadFromSlot, loadGame, validateAndSanitizeSave, deleteSlot, getRecentBackup, restoreBackup, pruneExpiredBackups } = saveModule;
 const { generateDailyJobs, getAllJobs, getStatMatchScore } = jobBoardModule;
 const { checkChapterAdvance, checkLongWinterStart, checkLongWinterResolution, getLongWinterDay } = progressionModule;
 const { startPlaytimeSession, pausePlaytimeSession, getCurrentSessionMs, isPlaytimeRunning, commitSessionToSave, formatPlaytime } = playtimeModule;
@@ -40,13 +41,14 @@ function withSessionFlow(run: (fixture: ReturnType<typeof sessionFixture>) => vo
 
 function sessionFixture(autosaveOnStartup: boolean) {
   let live: SaveData | null = null;
+  const setLive = (save: SaveData | null) => { live = save; };
   const startups: Array<{ slot: number; name: string; scene: string }> = [];
   const reports: SaveData[] = [];
   const toasts: string[] = [];
   const session = initSessionFlow({
     overlayLayer: {} as HTMLElement,
     getGameState: () => live,
-    setGameState: (save) => { live = save; },
+    setGameState: setLive,
     switchScene: (scene) => {
       assert.ok(live);
       startups.push({ slot: session.getActiveSlot(), name: live.playerCatName, scene });
@@ -63,7 +65,7 @@ function sessionFixture(autosaveOnStartup: boolean) {
     getOfflineStationedEarnings: calculateOfflineStationedEarnings,
     getDailyUpkeep: calculateDailyUpkeep,
   });
-  return { session, startups, reports, toasts, live: () => live };
+  return { session, startups, reports, toasts, live: () => live, setLive };
 }
 
 function testContinueActivatesTheSelectedSlotBeforeStartup() {
@@ -76,8 +78,8 @@ function testContinueActivatesTheSelectedSlotBeforeStartup() {
     slot2.stationedCats = [{ catId: slot2.cats[0].id, jobId: 'mill_mousing', dayStarted: 1 }];
     slot2.lastPlayedTimestamp = Date.now() - 26 * 60 * 60 * 1000;
     localStorage.setItem('clowder_save_slot_2', JSON.stringify(slot2));
-    saveToSlot(1, createDefaultSave('Clover'));
-    saveToSlot(3, createDefaultSave('Fern'));
+    seedSaveSlot(localStorage, 1, createDefaultSave('Clover'));
+    seedSaveSlot(localStorage, 3, createDefaultSave('Fern'));
     const untouched = [localStorage.getItem('clowder_save_slot_1'), localStorage.getItem('clowder_save_slot_3')];
 
     startPlaytimeSession();
@@ -108,9 +110,103 @@ function testContinueActivatesTheSelectedSlotBeforeStartup() {
   }, true);
 }
 
+function testRefusedLiveCheckpointPreservesBothCopiesAndWarnsOnce() {
+  withSessionFlow(({ session, toasts, live }) => {
+    const slotKey = 'clowder_save_slot_2';
+    const mirrorKey = 'clowder_and_crest_save';
+    const warning = 'Save failed — storage may be full. Export your save from the menu.';
+    localStorage.setItem(slotKey, JSON.stringify(createDefaultSave('Juniper')));
+    assert.equal(session.activateSaveSlot(2, { kind: 'continue' }).ok, true);
+    const save = live()!;
+    const previousSlot = localStorage.getItem(slotKey);
+    const previousMirror = localStorage.getItem(mirrorKey);
+    const write = localStorageMock.setItem.bind(localStorageMock);
+    let refusedKey = slotKey;
+    const setItem = mock.method(localStorageMock, 'setItem', (key: string, value: string) => {
+      if (key === refusedKey) throw new Error('Write refused');
+      write(key, value);
+    });
+    const logError = mock.method(console, 'error', () => {});
+    const logWarning = mock.method(console, 'warn', () => {});
+    try {
+      mock.timers.tick(20_000);
+      save.fish = 42;
+      session.saveGame(save);
+      assert.equal(localStorage.getItem(slotKey), previousSlot);
+      assert.equal(localStorage.getItem(mirrorKey), previousMirror, 'a refused numbered write preserves the mirror');
+      assert.equal(live(), save);
+      assert.equal(save.fish, 42);
+      assert.equal(save.totalPlaytimeMs, 20_000);
+      assert.deepEqual(toasts, [warning]);
+
+      // A serialization failure in the same streak also keeps both copies intact.
+      refusedKey = '';
+      Object.assign(save.flags, { circular: save });
+      mock.timers.tick(1_000);
+      session.saveGame(save);
+      delete save.flags.circular;
+      assert.equal(localStorage.getItem(slotKey), previousSlot);
+      assert.equal(localStorage.getItem(mirrorKey), previousMirror);
+      assert.equal(save.totalPlaytimeMs, 21_000);
+      assert.deepEqual(toasts, [warning]);
+
+      const unserializable = Object.assign(save, { toJSON: () => undefined }) as SaveData & { toJSON?: () => undefined };
+      session.saveGame(unserializable);
+      delete unserializable.toJSON;
+      assert.equal(localStorage.getItem(slotKey), previousSlot, 'an unserializable root cannot replace the checkpoint');
+      assert.equal(localStorage.getItem(mirrorKey), previousMirror);
+      assert.deepEqual(toasts, [warning]);
+
+      refusedKey = mirrorKey;
+      mock.timers.tick(1_000);
+      session.saveGame(save);
+      assert.equal(loadFromSlot(2)?.fish, 42);
+      assert.equal(loadFromSlot(2)?.totalPlaytimeMs, 22_000);
+      assert.equal(localStorage.getItem(mirrorKey), previousMirror);
+      assert.match(String(logWarning.mock.calls[0]?.arguments[0]), /compatibility save/);
+      assert.deepEqual(toasts, [warning]);
+
+      const recoveredSlot = localStorage.getItem(slotKey);
+      refusedKey = slotKey;
+      save.fish = 43;
+      session.saveGame(save);
+      assert.equal(localStorage.getItem(slotKey), recoveredSlot);
+      assert.deepEqual(toasts, [warning, warning], 'numbered success resets the warning streak');
+    } finally {
+      logWarning.mock.restore();
+      logError.mock.restore();
+      setItem.mock.restore();
+    }
+  });
+}
+
+function testLiveCheckpointSkipsStaleGuildsAndTitlePractice() {
+  withSessionFlow(({ session, live, setLive, toasts }) => {
+    seedSaveSlot(localStorage, 2, createDefaultSave('Juniper'));
+    assert.equal(session.activateSaveSlot(2, { kind: 'continue' }).ok, true);
+    const slot = localStorage.getItem('clowder_save_slot_2');
+    const mirror = localStorage.getItem('clowder_and_crest_save');
+    const stale = structuredClone(live()!);
+    const practice = createDefaultSave('Practice');
+    practice.flags.titleDemoState = true;
+
+    mock.timers.tick(3_000);
+    session.saveGame(stale);
+    setLive(practice);
+    session.saveGame(practice);
+
+    assert.equal(stale.totalPlaytimeMs, 0);
+    assert.equal(practice.totalPlaytimeMs, 0);
+    assert.equal(getCurrentSessionMs(), 3_000);
+    assert.equal(localStorage.getItem('clowder_save_slot_2'), slot);
+    assert.equal(localStorage.getItem('clowder_and_crest_save'), mirror);
+    assert.deepEqual(toasts, []);
+  });
+}
+
 function testInstallFailureKeepsTheCurrentGuildAndPlaytime() {
   withSessionFlow(({ session, startups, live }) => {
-    saveToSlot(2, createDefaultSave('Juniper'));
+    seedSaveSlot(localStorage, 2, createDefaultSave('Juniper'));
     assert.equal(session.activateSaveSlot(2, { kind: 'continue' }).ok, true);
     const previousSave = live()!;
     const stored = localStorage.getItem('clowder_save_slot_2');
@@ -145,7 +241,7 @@ function testInstallFailureKeepsTheCurrentGuildAndPlaytime() {
 
 function testMirrorFailureDoesNotReportANumberedInstallFailure() {
   withSessionFlow(({ session, live }) => {
-    saveToSlot(2, createDefaultSave('Current guild'));
+    seedSaveSlot(localStorage, 2, createDefaultSave('Current guild'));
     assert.equal(session.activateSaveSlot(2, { kind: 'continue' }).ok, true);
     const previousSave = live()!;
     const legacy = localStorage.getItem('clowder_and_crest_save');
@@ -176,8 +272,8 @@ function testAsyncActivationCannotReplaceASupersedingGuild() {
     const oldSave = createDefaultSave('Clover');
     oldSave.day = 7;
     oldSave.totalJobsCompleted = 1;
-    saveToSlot(1, oldSave);
-    saveToSlot(2, createDefaultSave('Juniper'));
+    seedSaveSlot(localStorage, 1, oldSave);
+    seedSaveSlot(localStorage, 2, createDefaultSave('Juniper'));
     assert.equal(session.activateSaveSlot(1, { kind: 'continue' }).ok, true);
     const previousSave = live()!;
     const checkpoint = createDefaultSave('Late checkpoint');
@@ -839,7 +935,7 @@ function testSanitizerLimitsCatArrayLength() {
 function testSaveBackupOnDelete() {
   localStorageMock.clear();
   const save = createDefaultSave('Backup-Test-Player');
-  saveToSlot(2, save);
+  seedSaveSlot(localStorage, 2, save);
   // Verify the slot exists
   assert.ok(loadFromSlot(2), 'slot 2 should have a save');
   // Delete it — should create a backup
@@ -856,7 +952,7 @@ function testSaveBackupRestore() {
   localStorageMock.clear();
   const save = createDefaultSave('Restore-Test-Player');
   save.day = 42;
-  saveToSlot(3, save);
+  seedSaveSlot(localStorage, 3, save);
   deleteSlot(3);
   const backup = getRecentBackup(3);
   assert.ok(backup);
@@ -1046,25 +1142,31 @@ function testCommitInitializesUndefinedTotal() {
   pausePlaytimeSession();
 }
 
-async function testSaveGameCommitsPlaytimeViaIntegration() {
-  // End-to-end: confirm saveGame in SaveManager folds the playtime via
-  // the commit hook. This is the contract the menu panel relies on.
-  localStorageMock.clear();
-  pausePlaytimeSession();
-  const save = createDefaultSave('Playtime-Integration');
-  assert.equal(save.totalPlaytimeMs, 0, 'fresh save should start at 0 playtime');
-  startPlaytimeSession();
-  await sleep(20);
-  saveToSlot(1, save);
-  assert.ok(save.totalPlaytimeMs! >= 15, `saveToSlot should commit playtime, got ${save.totalPlaytimeMs}`);
-  pausePlaytimeSession();
+function testLiveCheckpointPersistsOneSerializationWithPlaytime() {
+  withSessionFlow(({ session, live }) => {
+    seedSaveSlot(localStorage, 2, createDefaultSave('Juniper'));
+    assert.equal(session.activateSaveSlot(2, { kind: 'continue' }).ok, true);
+    const save = live()!;
+    mock.timers.tick(1_500);
+    const checkpointTime = Date.now();
+    // Let time pass during serialization to distinguish one checkpoint from two.
+    Object.defineProperty(save, 'fish', { get: () => { mock.timers.tick(10); return 42; } });
+    session.saveGame(save);
+
+    const slot = loadFromSlot(2);
+    assert.equal(slot?.fish, 42);
+    assert.equal(slot?.totalPlaytimeMs, 1_500);
+    assert.equal(slot?.lastPlayedTimestamp, checkpointTime);
+    assert.equal(getCurrentSessionMs(), 10);
+    assert.equal(localStorage.getItem('clowder_save_slot_2'), localStorage.getItem('clowder_and_crest_save'));
+  });
 }
 
 function testMigrationBackfillsTotalPlaytimeMs() {
   localStorageMock.clear();
   const v1Save = { ...createDefaultSave('Backfill-Test') };
-  delete (v1Save as any).totalPlaytimeMs;
-  saveToSlot(2, v1Save as any);
+  delete v1Save.totalPlaytimeMs;
+  seedSaveSlot(localStorage, 2, v1Save);
   const loaded = loadFromSlot(2);
   assert.ok(loaded);
   assert.equal(loaded!.totalPlaytimeMs, 0, 'missing totalPlaytimeMs should backfill to 0');
@@ -1075,7 +1177,7 @@ function testMigrationStampsCurrentVersion() {
   delete (v1Save as any).dungeonHistory; // simulate v1 schema (no dungeonHistory)
   delete (v1Save as any).journal;
   localStorageMock.clear();
-  saveToSlot(1, v1Save as any);
+  seedSaveSlot(localStorage, 1, v1Save);
   const loaded = loadFromSlot(1);
   assert.ok(loaded);
   assert.equal(loaded!.version, 2, 'loaded save should be stamped with current version');
@@ -1149,7 +1251,7 @@ function testEarnedSealsAndReload() {
   assert.equal(save.flags.guildSeals, 1);
   assert.equal(readyCats(save).length, 0);
   workday(save).failed.push(openOffers(save)[0].id);
-  saveToSlot(1, save);
+  assert.equal(saveModule.writeLiveCheckpoint(1, save), true);
   const restored = loadFromSlot(1)!;
   assert.deepEqual(restored.workday, save.workday);
   assert.deepEqual(commission(restored), first);
@@ -1242,7 +1344,7 @@ await testStartIsIdempotent();
 await testCommitSessionFoldsIntoSave();
 testCommitOnPausedTrackerIsNoop();
 testCommitInitializesUndefinedTotal();
-await testSaveGameCommitsPlaytimeViaIntegration();
+testLiveCheckpointPersistsOneSerializationWithPlaytime();
 testMigrationBackfillsTotalPlaytimeMs();
 await testDayEndScreenEscapesCatTextIncludingApostrophes();
 await testCatCardAndPortraitEscapeCatTextIncludingApostrophes();
@@ -1255,6 +1357,8 @@ await testShopRoomPickerEscapesTheRoomId();
 await testMovePickerEscapesTheRoomId();
 await testMovePickerEscapesTheFurnitureName();
 testContinueActivatesTheSelectedSlotBeforeStartup();
+testRefusedLiveCheckpointPreservesBothCopiesAndWarnsOnce();
+testLiveCheckpointSkipsStaleGuildsAndTitlePractice();
 testInstallFailureKeepsTheCurrentGuildAndPlaytime();
 testMirrorFailureDoesNotReportANumberedInstallFailure();
 testAsyncActivationCannotReplaceASupersedingGuild();

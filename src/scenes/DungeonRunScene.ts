@@ -7,10 +7,10 @@
 import Phaser from 'phaser';
 import { eventBus } from '../utils/events';
 import { DPR, GAME_WIDTH, GAME_HEIGHT, BREED_NAMES, BREED_COLORS } from '../utils/constants';
-import { getGameState } from '../main';
+import { getGameState, saveGame } from '../main';
 import { playSfx } from '../systems/SfxManager';
 import { haptic } from '../systems/NativeFeatures';
-import { saveGame } from '../systems/SaveManager';
+import type { CatSaveData, SaveData } from '../systems/SaveManager';
 import { showNarrativeOverlay } from '../ui/narrativeOverlay';
 
 // Available minigame types for dungeon floors
@@ -53,6 +53,7 @@ export const UPGRADE_CARDS: UpgradeCard[] = [
 ];
 
 interface DungeonState {
+  save: SaveData;
   catId: string;
   catBreed: string;
   catName: string;
@@ -79,6 +80,16 @@ let activeDungeon: DungeonState | null = null;
 
 export function getActiveDungeon(): DungeonState | null {
   return activeDungeon;
+}
+
+export function clearDungeonRun(): void {
+  activeDungeon = null;
+}
+
+function finishDungeon(run: DungeonState): void {
+  if (activeDungeon !== run) return;
+  clearDungeonRun();
+  eventBus.emit('navigate', 'GuildhallScene');
 }
 
 /** Apply damage to the active dungeon cat. Respects the lucky_charm passive
@@ -181,7 +192,7 @@ export class DungeonRunScene extends Phaser.Scene {
     }
 
     // Show cat selection
-    this.showCatSelection();
+    this.showCatSelection(save);
   }
 
   private showLocked(): void {
@@ -199,9 +210,7 @@ export class DungeonRunScene extends Phaser.Scene {
     });
   }
 
-  private showCatSelection(): void {
-    const save = getGameState()!;
-
+  private showCatSelection(save: SaveData): void {
     this.add.text(GAME_WIDTH / 2, 40, 'The Cellar', {
       fontFamily: 'Georgia, serif', fontSize: '24px', color: '#c4956a',
     }).setOrigin(0.5);
@@ -246,7 +255,7 @@ export class DungeonRunScene extends Phaser.Scene {
         fontSize: '16px', color: '#c4956a',
       }).setOrigin(0.5);
 
-      card.on('pointerdown', () => this.startDungeon(cat));
+      card.on('pointerdown', () => this.startDungeon(cat, save));
       card.on('pointerover', () => card.setFillStyle(0x3a3530));
       card.on('pointerout', () => card.setFillStyle(0x2a2520));
 
@@ -263,8 +272,8 @@ export class DungeonRunScene extends Phaser.Scene {
     eventBus.emit('show-ui');
   }
 
-  private startDungeon(cat: any): void {
-    const save = getGameState()!;
+  private startDungeon(cat: CatSaveData, save: SaveData): void {
+    if (getGameState() !== save) return;
     const huntingBonus = Math.max(0, (cat.stats.hunting ?? 5) - 4);
     const enduranceBonus = Math.max(0, (cat.stats.endurance ?? 5) - 4);
     const totalFloors = 5 + Math.floor(save.chapter / 3); // 5-7 floors based on chapter
@@ -280,7 +289,8 @@ export class DungeonRunScene extends Phaser.Scene {
     }
 
     const baseHp = 3 + huntingBonus + Math.floor(enduranceBonus / 2);
-    activeDungeon = {
+    const run: DungeonState = {
+      save,
       catId: cat.id,
       catBreed: cat.breed,
       catName: cat.name,
@@ -296,6 +306,7 @@ export class DungeonRunScene extends Phaser.Scene {
       secondWindActive: false,
       lanternFloorsLeft: 0,
     };
+    activeDungeon = run;
 
     // Increment run count BEFORE picking the narrative — this run is now the
     // current attempt. The Hades-style reactive narrative branches on the
@@ -312,7 +323,7 @@ export class DungeonRunScene extends Phaser.Scene {
       image: 'assets/sprites/scenes/guildhall.png',
       catSprite: cat.breed,
       tone: 'dark',
-      onComplete: () => this.advanceFloor(),
+      onComplete: () => { if (activeDungeon === run) this.advanceFloor(); },
     });
   }
 
@@ -558,8 +569,7 @@ export class DungeonRunScene extends Phaser.Scene {
 
   private dungeonCleared(): void {
     const d = activeDungeon!;
-    const save = getGameState();
-    if (!save) return;
+    const save = d.save;
 
     playSfx('victory');
     haptic.success();
@@ -604,17 +614,13 @@ export class DungeonRunScene extends Phaser.Scene {
       scenes,
       catSprite: d.catBreed,
       tone: 'warm',
-      onComplete: () => {
-        activeDungeon = null;
-        eventBus.emit('navigate', 'GuildhallScene');
-      },
+      onComplete: () => finishDungeon(d),
     });
   }
 
   private dungeonFailed(): void {
     const d = activeDungeon!;
-    const save = getGameState();
-    if (!save) return;
+    const save = d.save;
 
     playSfx('cat_sad');
     haptic.error();
@@ -656,17 +662,13 @@ export class DungeonRunScene extends Phaser.Scene {
       ],
       catSprite: d.catBreed,
       tone: 'dark',
-      onComplete: () => {
-        activeDungeon = null;
-        eventBus.emit('navigate', 'GuildhallScene');
-      },
+      onComplete: () => finishDungeon(d),
     });
   }
 
   private dungeonRetreat(): void {
     const d = activeDungeon!;
-    const save = getGameState();
-    if (!save) return;
+    const save = d.save;
 
     const partialFish = d.floorsCleared * 5;
     if (partialFish > 0) {
@@ -682,10 +684,7 @@ export class DungeonRunScene extends Phaser.Scene {
       ],
       catSprite: d.catBreed,
       tone: 'neutral',
-      onComplete: () => {
-        activeDungeon = null;
-        eventBus.emit('navigate', 'GuildhallScene');
-      },
+      onComplete: () => finishDungeon(d),
     });
   }
 }

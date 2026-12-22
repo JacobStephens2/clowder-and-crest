@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, mock, test } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import { MemoryStorage } from './helpers/MemoryStorage';
+import { seedSaveSlot } from './helpers/seedSaveSlot';
 
 const storage = new MemoryStorage();
 Object.assign(globalThis, {
@@ -10,7 +11,7 @@ Object.assign(globalThis, {
   window: { devicePixelRatio: 1 },
 });
 const Cloud = await import('../src/systems/CloudSync');
-const { createDefaultSave, saveToSlot, loadFromSlot, getRecentCloudBackup, SAVE_VERSION } =
+const { createDefaultSave, loadFromSlot, getRecentCloudBackup, SAVE_VERSION } =
   await import('../src/systems/SaveManager');
 const { startPlaytimeSession, pausePlaytimeSession, isPlaytimeRunning } = await import('../src/systems/PlaytimeTracker');
 
@@ -84,10 +85,10 @@ function replyWithDownload(save: unknown = createDefaultSave('Incoming guild'), 
 
 test('acknowledges only the sent snapshot when the caller advances during upload', async () => {
   const save = createDefaultSave('First guild');
-  saveToSlot(1, save);
+  seedSaveSlot(storage, 1, save);
   const upload = Cloud.pushSlot(1, save, { reason: 'manual-upload' });
   save.day = 2;
-  saveToSlot(1, save);
+  seedSaveSlot(storage, 1, save);
   assert.equal(requests[0].body.save.day, 1);
   requests[0].reply.resolve(success('server-day-1'));
   assert.equal((await upload).ok, true);
@@ -96,11 +97,11 @@ test('acknowledges only the sent snapshot when the caller advances during upload
 
 test('scheduled checkpoint keeps its guild and slot when another guild becomes active', async () => {
   let active = createDefaultSave('First guild');
-  saveToSlot(1, active);
+  seedSaveSlot(storage, 1, active);
   Cloud.schedulePush(1, active);
   active.day = 2;
   active = createDefaultSave('Second guild');
-  saveToSlot(2, active);
+  seedSaveSlot(storage, 2, active);
   mock.timers.tick(8000);
   await setImmediate();
   assert.equal(requests.length, 1, 'scheduled save value must produce an upload');
@@ -132,10 +133,10 @@ test('debounces each slot independently and coalesces only its latest checkpoint
 
 test('serializes same-slot snapshots and takes the base hash when each starts', async () => {
   const save = createDefaultSave('Ordered guild');
-  saveToSlot(1, save);
+  seedSaveSlot(storage, 1, save);
   const first = Cloud.pushSlot(1, save, { reason: 'manual-upload' });
   save.day = 2;
-  saveToSlot(1, save);
+  seedSaveSlot(storage, 1, save);
   const second = Cloud.pushSlot(1, save, { reason: 'manual-upload' });
   save.day = 3;
   assert.equal(Cloud.hasPending(1), true, 'acceptance must persist pending before the request completes');
@@ -155,7 +156,7 @@ test('immediate upload supersedes an older unsent debounce', async () => {
   const save = createDefaultSave('Manual guild');
   Cloud.schedulePush(1, save);
   save.day = 2;
-  saveToSlot(1, save);
+  seedSaveSlot(storage, 1, save);
   const manual = Cloud.pushSlot(1, save, { reason: 'manual-upload' });
   requests[0].reply.resolve(success('manual'));
   await manual;
@@ -166,13 +167,13 @@ test('immediate upload supersedes an older unsent debounce', async () => {
 
 test('a conflict stops automatic work already waiting and preserves the baseline', async () => {
   const save = createDefaultSave('Conflicted guild');
-  saveToSlot(1, save);
+  seedSaveSlot(storage, 1, save);
   const baseline = Cloud.pushSlot(1, save, { reason: 'manual-upload' });
   requests[0].reply.resolve(success('original'));
   await baseline;
   const conflict = Cloud.pushSlot(1, save, { reason: 'manual-upload' });
   save.day = 2;
-  saveToSlot(1, save);
+  seedSaveSlot(storage, 1, save);
   Cloud.schedulePush(1, save);
   mock.timers.tick(8000);
   requests[1].reply.resolve(response({ detail: { remoteHash: 'other-device' } }, 409));
@@ -185,7 +186,7 @@ test('a conflict stops automatic work already waiting and preserves the baseline
 
 test('a background conflict preserves the queued explicit resolution', async () => {
   const save = createDefaultSave('Explicit resolution guild');
-  saveToSlot(1, save);
+  seedSaveSlot(storage, 1, save);
   Cloud.schedulePush(1, save);
   mock.timers.tick(8000);
   assert.equal(requests.length, 1);
@@ -202,7 +203,7 @@ test('a background conflict preserves the queued explicit resolution', async () 
 for (const cancellation of ['logout', 'identity', 'pull', 'delete'] as const) {
   test(`${cancellation} cancels unsent work and ignores obsolete upload responses`, async () => {
     const save = createDefaultSave('Cancelled guild');
-    saveToSlot(1, save);
+    seedSaveSlot(storage, 1, save);
     const first = Cloud.pushSlot(1, save, { reason: 'manual-upload' });
     const queued = Cloud.pushSlot(1, save, { reason: 'manual-upload' });
     Cloud.schedulePush(1, save);
@@ -241,14 +242,14 @@ for (const cancellation of ['logout', 'identity', 'pull', 'delete'] as const) {
 
 test('retry after reload reads the latest persisted checkpoint and supersedes an old timer', async () => {
   const save = createDefaultSave('Recovered guild');
-  saveToSlot(1, save);
+  seedSaveSlot(storage, 1, save);
   Cloud.schedulePush(1, save);
   assert.equal(Cloud.hasPending(1), true);
   await Cloud.logout(); // discard in-memory work, preserving the durable marker
   const Reloaded = await import('../src/systems/CloudSync.ts?recovery');
   await Reloaded.refreshAuth();
   save.day = 5;
-  saveToSlot(1, save);
+  seedSaveSlot(storage, 1, save);
   const retry = Reloaded.flushPending();
   assert.equal(requests[0].body.save.day, 5);
   assert.equal(requests[0].body.force, false);
@@ -260,7 +261,7 @@ test('retry after reload reads the latest persisted checkpoint and supersedes an
   await Cloud.refreshAuth();
   Cloud.schedulePush(1, save);
   save.day = 6;
-  saveToSlot(1, save);
+  seedSaveSlot(storage, 1, save);
   const secondRetry = Cloud.flushPending();
   assert.equal(requests[1].body.save.day, 6);
   requests[1].reply.resolve(success('retry'));
@@ -272,7 +273,7 @@ test('retry after reload reads the latest persisted checkpoint and supersedes an
 
 test('a replacement account does not retry a pending upload from the previous account', async () => {
   const save = createDefaultSave('Private guild');
-  saveToSlot(1, save);
+  seedSaveSlot(storage, 1, save);
   Cloud.schedulePush(1, save);
   assert.equal(Cloud.hasPending(1), true);
   await Cloud.logout();
@@ -296,12 +297,12 @@ test('a replacement account does not retry a pending upload from the previous ac
 
 test('network failure and offline refresh retain the identity, pending request and baseline', async () => {
   const save = createDefaultSave('Offline guild');
-  saveToSlot(1, save);
+  seedSaveSlot(storage, 1, save);
   const baseline = Cloud.pushSlot(1, save, { reason: 'manual-upload' });
   requests[0].reply.resolve(success('baseline'));
   await baseline;
   save.day = 2;
-  saveToSlot(1, save);
+  seedSaveSlot(storage, 1, save);
   const upload = Cloud.pushSlot(1, save, { reason: 'manual-upload' });
   requests[1].reply.reject(new Error('Offline'));
   assert.equal((await upload).ok, false);
@@ -322,7 +323,7 @@ test('network failure and offline refresh retain the identity, pending request a
 test('fingerprints the JSON representation including omitted optional properties', async () => {
   const save = createDefaultSave('Optional fields');
   save.tutorialDone = undefined;
-  saveToSlot(1, save);
+  seedSaveSlot(storage, 1, save);
   const upload = Cloud.pushSlot(1, save, { reason: 'manual-upload' });
   assert.equal(Object.hasOwn(requests[0].body.save, 'tutorialDone'), false);
   requests[0].reply.resolve(success('optional'));
@@ -345,7 +346,7 @@ test('capture and pending-marker failures return errors without sending invalid 
 
 test('older success preserves pending work recorded for a newer failed scheduled capture', async () => {
   const save = createDefaultSave('Capture failure guild');
-  saveToSlot(1, save);
+  seedSaveSlot(storage, 1, save);
   const first = Cloud.pushSlot(1, save, { reason: 'manual-upload' });
   const newer = { ...save, day: 2 };
   Object.defineProperty(newer, 'cycle', { value: newer, enumerable: true });
@@ -358,7 +359,7 @@ test('older success preserves pending work recorded for a newer failed scheduled
 
 test('baseline persistence failure never reports a successful sync', async () => {
   const save = createDefaultSave('Storage failure');
-  saveToSlot(1, save);
+  seedSaveSlot(storage, 1, save);
   const upload = Cloud.pushSlot(1, save, { reason: 'manual-upload' });
   const original = storage.setItem.bind(storage);
   mock.method(storage, 'setItem', (key, value) => {
@@ -373,7 +374,7 @@ test('baseline persistence failure never reports a successful sync', async () =>
 
 test('a download requires a recovery copy before replacing an occupied slot', async () => {
   const local = createDefaultSave('Protected guild');
-  saveToSlot(1, local);
+  seedSaveSlot(storage, 1, local);
   const baseline = Cloud.pushSlot(1, local, { reason: 'manual-upload' });
   requests[0].reply.resolve(success('original'));
   await baseline;
@@ -394,7 +395,7 @@ test('a download requires a recovery copy before replacing an occupied slot', as
 });
 
 test('an empty-slot offer installs the selected cloud copy and is immediately in sync', async () => {
-  saveToSlot(1, createDefaultSave('Other guild'));
+  seedSaveSlot(storage, 1, createDefaultSave('Other guild'));
   const prepared = await prepareOffer('empty-slot', cloudCopy('replacement', 2));
   assert.equal(prepared.status, 'ready');
   const download = Cloud.applyDownload(prepared.offer);
@@ -436,12 +437,12 @@ for (const [label, local, error] of [
 
 test('a menu offer asks for confirmation for both local-newer and diverged copies', async () => {
   const local = createDefaultSave('Local guild');
-  saveToSlot(1, local);
+  seedSaveSlot(storage, 1, local);
   const baseline = Cloud.pushSlot(1, local, { reason: 'manual-upload' });
   requests[0].reply.resolve(success('original'));
   await baseline;
   local.day = 3;
-  saveToSlot(1, local);
+  seedSaveSlot(storage, 1, local);
   for (const hash of ['original', 'replacement']) {
     const prepared = await prepareOffer('menu', cloudCopy(hash));
     assert.equal(prepared.status, 'confirmation-required');
@@ -481,7 +482,7 @@ test('a confirmed offer preserves the exact previous bytes and does not charge o
 test('a local checkpoint written during backup is preserved', async () => {
   const slotKey = 'clowder_save_slot_1';
   const local = createDefaultSave('Displayed guild');
-  saveToSlot(1, local);
+  seedSaveSlot(storage, 1, local);
   const { offer } = await prepareOffer('menu');
   const newer = JSON.stringify({ ...local, day: 8 });
   const setItem = storage.setItem.bind(storage);
@@ -498,7 +499,7 @@ test('a local checkpoint written during backup is preserved', async () => {
 
 test('repeated quota failures leave the original checkpoint without accumulating duplicate backups', async () => {
   const slotKey = 'clowder_save_slot_1';
-  saveToSlot(1, createDefaultSave('Protected guild'));
+  seedSaveSlot(storage, 1, createDefaultSave('Protected guild'));
   const raw = storage.getItem(slotKey);
   const setItem = storage.setItem.bind(storage);
   mock.method(storage, 'setItem', (key, value) => {
@@ -568,13 +569,13 @@ for (const change of ['local bytes', 'cloud hash', 'account', 'slot generation']
 
 test('an acknowledged upload invalidates the old cloud response', async () => {
   const local = createDefaultSave('Local guild');
-  saveToSlot(1, local);
+  seedSaveSlot(storage, 1, local);
   const baseline = Cloud.pushSlot(1, local, { reason: 'manual-upload' });
   requests.at(-1)!.reply.resolve(success('replacement'));
   assert.equal((await baseline).ok, true);
 
   local.day = 2;
-  saveToSlot(1, local);
+  seedSaveSlot(storage, 1, local);
   const upload = Cloud.pushSlot(1, local, { reason: 'manual-upload' });
   const writing = requests.at(-1)!;
   assert.equal(writing.body.baseHash, 'replacement');
@@ -641,7 +642,7 @@ test('signing in again invalidates an offer and any summaries from the supersede
 for (const failure of ['read', 'write', 'invalid', 'version-skew'] as const) {
   test(`failure during ${failure} preserves the slot, Sync baseline and pending upload`, async () => {
     const local = createDefaultSave('Protected guild');
-    saveToSlot(1, local);
+    seedSaveSlot(storage, 1, local);
     const baseline = Cloud.pushSlot(1, local, { reason: 'manual-upload' });
     requests[0].reply.resolve(success('original'));
     await baseline;
@@ -680,7 +681,7 @@ for (const failure of ['read', 'write', 'invalid', 'version-skew'] as const) {
 for (const failure of ['baseline', 'pending cleanup'] as const) {
   test(`a ${failure} failure after the write returns the downloaded checkpoint and a warning`, async () => {
     const local = createDefaultSave('Local guild');
-    saveToSlot(1, local);
+    seedSaveSlot(storage, 1, local);
     Cloud.markPending(1);
     const { offer } = await prepareOffer('menu');
     const setItem = storage.setItem.bind(storage);
@@ -721,7 +722,7 @@ for (const failure of ['baseline', 'pending cleanup'] as const) {
 for (const status of ['created', 'unchanged', 'forced'] as const) {
   test(`preserves ${status} results and the explicit force option`, async () => {
     const save = createDefaultSave('Result guild');
-    saveToSlot(1, save);
+    seedSaveSlot(storage, 1, save);
     const upload = Cloud.pushSlot(1, save, { reason: 'manual-upload', force: status === 'forced' });
     assert.equal(requests[0].body.force, status === 'forced');
     requests[0].reply.resolve(response({ ok: true, hash: status, status }));

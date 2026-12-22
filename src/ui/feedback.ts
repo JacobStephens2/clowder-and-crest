@@ -6,7 +6,7 @@ import { getLongWinterDay, isRestDay } from '../systems/ProgressionManager';
 import type { SaveData } from '../systems/SaveManager';
 import { esc, textFromEsc } from '../utils/helpers';
 
-export function showToast(overlayLayer: HTMLElement, message: string, durationMs = 2500): void {
+export function showToast(overlayLayer: HTMLElement, message: string, durationMs = 2500): HTMLDivElement {
   // Keep the latest message legible even when several events land together.
   overlayLayer.querySelectorAll('.toast').forEach(el => el.remove());
   const toast = document.createElement('div');
@@ -14,6 +14,7 @@ export function showToast(overlayLayer: HTMLElement, message: string, durationMs
   toast.textContent = textFromEsc(message);
   overlayLayer.appendChild(toast);
   setTimeout(() => toast.remove(), durationMs);
+  return toast;
 }
 
 interface DayRecap {

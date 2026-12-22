@@ -92,7 +92,7 @@ beforeEach(async () => {
       clearTransientState: noop, getOfflineStationedEarnings: () => ({ earnings: 0, daysAway: 0 }),
       getDailyUpkeep: () => 0,
     });
-    Saves.saveToSlot(1, save);
+    localStorage.setItem('clowder_save_slot_1', JSON.stringify(save));
     Panel.initCloudPanel({
       overlayLayer, showToast: (message) => showToast(overlayLayer, message),
       getGameState: () => save,
@@ -329,10 +329,36 @@ test('Back preserves the live slot and an obsolete intro cannot start a differen
   }), ['Second guild', 'Fern', ['Second guild']]);
 });
 
+test('a failed Begin checkpoint shows the export guidance above the intro', { timeout: 20000 }, async () => {
+  await openTitlePicker('Choose a Slot', 520);
+  await page.getByRole('button', { name: 'Slot 3: Empty' }).click();
+  await page.evaluate(() => {
+    const setItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === 'clowder_save_slot_3') throw new DOMException('Full', 'QuotaExceededError');
+      return setItem.call(this, key, value);
+    };
+  });
+  await page.getByRole('button', { name: 'Begin' }).click();
+  await page.getByRole('button', { name: 'Skip' }).waitFor();
+  const warning = page.getByText('Save failed — storage may be full. Export your save from the menu.');
+  assert.equal(await warning.evaluate((toast) => {
+    // Include the non-interactive toast in hit testing to check which layer is painted above.
+    toast.style.pointerEvents = 'auto';
+    try {
+      const { x, y, width, height } = toast.getBoundingClientRect();
+      return toast.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+    } finally {
+      toast.style.pointerEvents = '';
+    }
+  }), true);
+  assert.equal(await page.evaluate(() => localStorage.getItem('clowder_save_slot_3')), null);
+});
+
 test('title practice cannot autosave over the last active guild', { timeout: 20000 }, async () => {
   await page.evaluate(() => {
     const { Saves } = window.fixture;
-    Saves.saveToSlot(2, Saves.createDefaultSave('Real guild'));
+    localStorage.setItem('clowder_save_slot_2', JSON.stringify(Saves.createDefaultSave('Real guild')));
   });
   await openTitlePicker();
   await page.getByRole('button', { name: /Slot 2: Real guild/ }).click();
@@ -362,7 +388,7 @@ test('the title picker offers to check again when a slot is occupied during down
   await requested;
   await page.evaluate(async () => {
     const Saves = await import('/src/systems/SaveManager.ts');
-    Saves.saveToSlot(2, Saves.createDefaultSave('New local guild'));
+    localStorage.setItem('clowder_save_slot_2', JSON.stringify(Saves.createDefaultSave('New local guild')));
   });
   releaseDownload.resolve();
   await page.getByRole('button', { name: 'Check again' }).click();
