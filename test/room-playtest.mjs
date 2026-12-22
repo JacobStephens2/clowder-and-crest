@@ -62,7 +62,7 @@ test('Room furniture moves immediately checkpoint the selected Save slot', { tim
       await page.mouse.click(...point(195, 470));
       await page.getByRole('button', { name: /^Slot 2: Juniper/ }).click();
       await waitForScene('GuildhallScene');
-      await page.mouse.click(...point(195, 176));
+      await page.locator('[data-enter="sleeping"]').click();
       await waitForScene('RoomScene');
 
       const untouchedSlots = () => page.evaluate(() => [1, 3].map((slot) => localStorage.getItem(`clowder_save_slot_${slot}`)));
@@ -77,12 +77,12 @@ test('Room furniture moves immediately checkpoint the selected Save slot', { tim
         await page.mouse.move(...point(...to), { steps: 12 });
         await page.mouse.up();
       };
-      await drag([99, 200], [195, 248]);
+      await drag([99, 320], [195, 368]);
       const rearranged = await readPlacement();
 
       // Phaser restarts the current room after an in-grid move.
       await page.waitForFunction(() => window.__clowderGame.scene.getScene('RoomScene').children.getByName('furn_sprite_straw_bed_3_3'));
-      await drag([195, 248], [195, 453]);
+      await drag([195, 368], [195, 550]);
       await page.getByRole('heading', { name: 'Move Straw Bed' }).waitFor();
       await page.getByRole('button', { name: 'Kitchen', exact: true }).click();
       const movedToKitchen = await readPlacement();

@@ -1,6 +1,6 @@
 import { BREED_NAMES } from '../utils/constants';
 import { esc } from '../utils/helpers';
-import { getChapterName, getNextChapterHint } from '../systems/ProgressionManager';
+import { getChapterName, getNextChapterHint, getPlagueProgress } from '../systems/ProgressionManager';
 import { getReputationLabel } from '../systems/ReputationSystem';
 import type { SaveData } from '../systems/SaveManager';
 import { calculateDailyUpkeep, calculateStationedDailyIncome } from '../systems/GuildMetrics';
@@ -172,89 +172,22 @@ export function showIntroStory(catName: string, gender: 'male' | 'female', onCom
   document.body.appendChild(overlay);
 }
 
-export function showTutorial(): void {
-  const steps = [
-    { text: 'Welcome to your guildhall. Your rooms, furniture, and cat moods all feed the daily economy.', highlight: 'canvas' },
-    { text: 'Use the Town tab to take jobs, recruit strays, and buy the upgrades that keep the guild afloat.', highlight: 'bottom-bar' },
-    { text: 'The top bar tells you whether you are winning the day: fish on hand, day timer, and chapter pressure.', highlight: 'status-bar' },
-    { text: 'Pick jobs that match a cat’s stats and traits. Good matches pay better and build the right bonds faster.', highlight: 'bottom-bar' },
-    { text: 'Day-end matters: upkeep, stationed income, mood recovery, and tomorrow’s hooks all resolve there. Play for tomorrow, not just this one minigame.', highlight: null },
-  ];
-
-  let stepIndex = 0;
-  const backdrop = document.createElement('div');
-  backdrop.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.7);z-index:9997;pointer-events:auto;cursor:pointer;';
-
-  const bubble = document.createElement('div');
-  bubble.style.cssText = 'position:fixed;bottom:80px;left:50%;transform:translateX(-50%);width:320px;padding:16px 20px;background:#1c1b19;border:2px solid #c4956a;border-radius:12px;z-index:9999;pointer-events:auto;cursor:pointer;';
-
-  const textDiv = document.createElement('div');
-  textDiv.style.cssText = 'color:#c4956a;font-family:Georgia,serif;font-size:14px;line-height:1.6;text-align:center;';
-  const hint = document.createElement('div');
-  hint.style.cssText = 'color:#6b5b3e;font-family:Georgia,serif;font-size:11px;margin-top:8px;text-align:center;';
-  hint.textContent = 'Tap to continue';
-  const counter = document.createElement('div');
-  counter.style.cssText = 'color:#555;font-family:Georgia,serif;font-size:10px;margin-top:4px;text-align:center;';
-  bubble.append(textDiv, hint, counter);
-
-  // Track each highlighted element's ORIGINAL pre-tutorial inline values.
-  // Snapshotting once per element (not once per highlight) is what prevents
-  // a step that re-highlights an already-mutated element from capturing
-  // `relative` as the "previous" value and pinning `#bottom-bar` out of
-  // its fixed position permanently. Step 2 and Step 4 both target
-  // `bottom-bar`; without this Map the bar ends up `position: relative`
-  // and falls into document flow at the top of the screen.
-  const originals = new Map<HTMLElement, { position: string; zIndex: string }>();
-  let currentHighlight: HTMLElement | null = null;
-
-  function restore(el: HTMLElement): void {
-    const orig = originals.get(el);
-    if (!orig) return;
-    el.style.position = orig.position;
-    el.style.zIndex = orig.zIndex;
-  }
-
-  function showStep(): void {
-    // Restore the previously highlighted element on every step transition
-    // so we never rely on a setTimeout to put `#bottom-bar` back.
-    if (currentHighlight) {
-      restore(currentHighlight);
-      currentHighlight = null;
-    }
-
-    if (stepIndex >= steps.length) {
-      backdrop.remove();
-      bubble.remove();
-      // Final cleanup — restore every element we touched, in case any
-      // are still mutated.
-      for (const el of originals.keys()) restore(el);
-      originals.clear();
-      return;
-    }
-    const step = steps[stepIndex];
-    textDiv.textContent = step.text;
-    counter.textContent = `${stepIndex + 1}/${steps.length}`;
-    if (step.highlight) {
-      const el = (document.getElementById(step.highlight) ?? document.querySelector(step.highlight)) as HTMLElement | null;
-      if (el) {
-        if (!originals.has(el)) {
-          originals.set(el, { position: el.style.position, zIndex: el.style.zIndex });
-        }
-        el.style.position = 'relative';
-        el.style.zIndex = '9998';
-        currentHighlight = el;
-      }
-    }
-    stepIndex++;
-  }
-
-  showStep();
-  backdrop.addEventListener('click', showStep);
-  bubble.addEventListener('click', (e) => {
-    e.stopPropagation();
-    showStep();
+export function showTutorial(onAccept: () => void): void {
+  // An invitation, not a blocking series of spotlights. The entire map
+  // and navigation stay usable while the player decides where to begin.
+  const note = document.createElement('div');
+  note.className = 'first-job';
+  note.innerHTML = `
+    <button aria-label="Dismiss invitation" class="panel-close">×</button>
+    <span class="desk-label">A note from the miller</span>
+    <p>“I heard those paws in the rafters. If you can catch rats, I can pay in fish.”</p>
+    <button class="desk-action">Take the first job</button>`;
+  note.querySelector('.panel-close')!.addEventListener('click', () => note.remove());
+  note.querySelector('.desk-action')!.addEventListener('click', () => {
+    note.remove();
+    onAccept();
   });
-  document.body.append(backdrop, bubble);
+  document.body.appendChild(note);
 }
 
 export function showGuildReport(save: SaveData): void {
@@ -285,8 +218,8 @@ export function showGuildReport(save: SaveData): void {
   }
 
   if (save.flags.ratPlagueStarted && !save.flags.ratPlagueResolved) {
-    const progress = Number(save.flags.plaguePestDone ?? 0);
-    lines.push(`<div style="font-size:11px;color:#cc6666;margin-bottom:6px">\u{1F400} The Rat Plague is active — ${progress}/5 pest jobs completed. Take plague jobs to resolve it.</div>`);
+    const progress = getPlagueProgress(save);
+    lines.push(`<div style="font-size:11px;color:#cc6666;margin-bottom:6px">\u{1F400} The Rat Plague is active — ${progress}/5 relief jobs done. Any job helps.</div>`);
   }
   if (save.flags.inquisitionStarted && !save.flags.inquisitionResolved) {
     const inqStart = Number(save.flags.inquisitionDayStarted ?? save.day);

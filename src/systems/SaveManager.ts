@@ -12,6 +12,7 @@ export interface CatSaveData {
   traits: string[];
   stats: Record<StatName, number>;
   isPlayer: boolean;
+  streak?: { category: string; count: number; lastDay: number };
   assignedRoom?: string;
   specialization?: string;
 }
@@ -60,7 +61,29 @@ export interface DungeonHistory {
   lastFailCause: string;
 }
 
+export interface Workday {
+  day: number;
+  offers: string[];
+  premium: string[];
+  contested: string[];
+  won: string[];
+  failed: string[];
+  worked: string[];
+}
+
+function readWorkday(value: unknown, day: number): Workday | undefined {
+  if (!value || typeof value !== 'object') return;
+  const data = value as Partial<Workday>;
+  if (data.day !== day || !Array.isArray(data.offers)) return;
+  const ids = (list: unknown) => Array.isArray(list)
+    ? [...new Set(list.filter((id): id is string => typeof id === 'string' && CAT_ID_PATTERN.test(id) && id.length <= 100))].slice(0, MAX_CATS)
+    : [];
+  return { day, offers: ids(data.offers), premium: ids(data.premium), contested: ids(data.contested),
+    won: ids(data.won), failed: ids(data.failed), worked: ids(data.worked) };
+}
+
 export interface SaveData {
+  workday?: Workday;
   version: number;
   day: number;
   chapter: number;
@@ -125,7 +148,7 @@ const MAX_JOURNAL_ENTRIES = 200;
 const MAX_CATS = 20;
 const KNOWN_BREEDS = new Set<string>(ALL_BREED_IDS);
 const KNOWN_SPECIALIZATIONS = new Set<string>(SPECIALIZATION_IDS);
-/** The guildhall's three rooms (GuildhallScene getRooms). */
+/** The guildhall's three rooms (GuildRooms.getRooms). */
 const KNOWN_ROOMS = new Set(['sleeping', 'kitchen', 'operations']);
 const CAT_ID_PATTERN = /^[A-Za-z0-9_]+$/;
 
@@ -211,8 +234,13 @@ export function validateAndSanitizeSave(data: unknown): SaveData | null {
     const index = catIndex++;
     const breed = sanitizeString(c.breed, 32);
     const specialization = sanitizeString(c.specialization, 32);
+    const streak = c.streak as Partial<NonNullable<CatSaveData['streak']>> | undefined;
     return {
       id: acceptCatId(c.id, index, usedCatIds),
+      streak: streak && typeof streak.category === 'string' && typeof streak.count === 'number'
+        && typeof streak.lastDay === 'number' && Number.isSafeInteger(streak.lastDay)
+        ? { category: sanitizeString(streak.category, 32), count: Math.max(1, Math.min(100000, Math.floor(streak.count))), lastDay: streak.lastDay }
+        : undefined,
       name: sanitizeString(c.name, MAX_NAME_LEN, 'Unnamed'),
       breed: KNOWN_BREEDS.has(breed) ? breed : 'wildcat',
       level: typeof c.level === 'number' ? Math.max(1, Math.min(99, Math.floor(c.level))) : 1,
@@ -258,6 +286,7 @@ export function validateAndSanitizeSave(data: unknown): SaveData | null {
   const sanitized: SaveData = {
     version: typeof d.version === 'number' ? d.version : 1,
     day: Math.floor(d.day),
+    workday: readWorkday(d.workday, d.day),
     chapter: Math.floor(d.chapter),
     fish: typeof d.fish === 'number' ? Math.max(0, Math.min(999_999, Math.floor(d.fish))) : 0,
     playerCatName: sanitizeString(d.playerCatName, MAX_NAME_LEN, 'Unnamed'),
@@ -337,6 +366,9 @@ function migrateSaveData(data: SaveData): SaveData {
   if (!data.puzzlesCompleted) data.puzzlesCompleted = {};
   if (data.totalFishEarned === undefined) data.totalFishEarned = 0;
   if (data.totalJobsCompleted === undefined) data.totalJobsCompleted = 0;
+  if (data.flags.ratPlagueStarted && !data.flags.ratPlagueResolved && data.flags.prePlaguePestJobs == null) {
+    data.flags.prePlaguePestJobs = data.totalJobsCompleted - Number(data.flags.plaguePestDone || 0);
+  }
   if (data.reputationScore === undefined) data.reputationScore = 0;
   if (!data.journal) data.journal = [];
   if (!data.dungeonHistory) {

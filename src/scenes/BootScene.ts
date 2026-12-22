@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { roomArt } from '../systems/GuildRooms';
 
 import { ALL_BREED_IDS } from '../utils/constants';
 const BREEDS_WITH_SPRITES = ALL_BREED_IDS as readonly string[];
@@ -164,7 +165,7 @@ export class BootScene extends Phaser.Scene {
     this.load.image('scene_town_day', 'assets/sprites/scenes/town_day.png');
     this.load.image('scene_town_dusk', 'assets/sprites/scenes/town_dusk.png');
     this.load.image('scene_town_plague', 'assets/sprites/scenes/town_plague.png');
-    this.load.image('scene_room', 'assets/sprites/scenes/room.png');
+    for (const [room, path] of Object.entries(roomArt)) this.load.image('guild_' + room, path);
 
     // Placeholder texture for non-sprite breeds
     const canvas = document.createElement('canvas');

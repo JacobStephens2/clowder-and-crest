@@ -26,6 +26,7 @@ export function checkChapterAdvance(save: SaveData): boolean {
     // Trigger chapter-specific events
     if (save.chapter === 3) {
       save.flags.ratPlagueStarted = true;
+      save.flags.prePlaguePestJobs = save.totalJobsCompleted;
       eventBus.emit('rat-plague-start');
     }
     if (save.chapter === 4) {
@@ -141,19 +142,16 @@ export function isRestDay(save: SaveData): boolean {
   return true;
 }
 
+export function getPlagueProgress(save: SaveData): number {
+  const active = save.totalJobsCompleted - Number(save.flags.prePlaguePestJobs ?? save.totalJobsCompleted);
+  // Old saves counted pest jobs (including stationed work) separately.
+  // They overlap with active clears, so use that count as a floor.
+  return Math.min(5, Math.max(0, active, Number(save.flags.plaguePestDone ?? 0)) + Number(save.flags.plagueStationed ?? 0));
+}
+
 export function checkRatPlagueResolution(save: SaveData): boolean {
   if (!save.flags.ratPlagueStarted || save.flags.ratPlagueResolved) return false;
-
-  // Per playtest (2026-04-18): plague resolution was using a
-  // pest_control-only counter (plaguePestDone) while the progress
-  // toast used totalJobsCompleted. The player saw "4/5" on the toast
-  // but the actual counter never moved because they were doing guard
-  // jobs. Now both use the same logic: any 5 jobs done since the
-  // plague started count toward resolution.
-  const baseline = Number(save.flags.prePlaguePestJobs ?? 0);
-  const progress = save.totalJobsCompleted - baseline;
-
-  if (progress >= 5) {
+  if (getPlagueProgress(save) >= 5) {
     save.flags.ratPlagueResolved = true;
     eventBus.emit('rat-plague-resolved');
     return true;

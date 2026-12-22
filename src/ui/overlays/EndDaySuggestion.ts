@@ -10,6 +10,7 @@
 // (advanceDay, day transition, town refresh) so this module never
 // touches gameState directly.
 
+import { openOffers } from '../../systems/Workday';
 import type { SaveData } from '../../systems/SaveManager';
 
 export interface EndDaySuggestionDeps {
@@ -38,16 +39,17 @@ export function showEndDaySuggestion(deps: EndDaySuggestionDeps): void {
   const gameState = deps.getGameState();
   if (!gameState) return;
 
+  const jobsLeft = openOffers(gameState).length > 0;
   const overlay = document.createElement('div');
   overlay.className = 'assign-overlay';
   overlay.innerHTML = `
-    <h2>All Cats Busy</h2>
-    <div style="color:#8b7355;font-size:14px;margin-bottom:16px;text-align:center">
-      Every cat has worked or is stationed today.<br>End the day to start fresh?
+    <h2>${jobsLeft ? 'All paws busy' : 'Board cleared'}</h2>
+    <div style="color:#e2c099;font-size:15px;margin-bottom:16px;text-align:center;max-width:300px;line-height:1.5">
+      ${jobsLeft ? 'Visit the strays to recruit a new pair of paws, or rest up for tomorrow.' : 'Fresh jobs arrive next workday. Stay in town or head home for the night.'}
     </div>
     <div style="display:flex;gap:12px;justify-content:center">
       <button class="btn-puzzle" id="end-day-yes">End Day</button>
-      <button class="btn-auto" id="end-day-no" style="background:#2a2520;border:1px solid #3a3530">Keep Waiting</button>
+      <button class="btn-auto" id="end-day-no" style="background:#2a2520;border:1px solid #3a3530">Explore town</button>
     </div>
   `;
   deps.overlayLayer.appendChild(overlay);
@@ -59,7 +61,6 @@ export function showEndDaySuggestion(deps: EndDaySuggestionDeps): void {
     if (currentState) {
       deps.showDayTransitionOverlay(currentState.day, () => deps.playSfx('day_bell', 0.4), currentState, recap);
     }
-    deps.playSfx('day_bell', 0.4);
     // Refresh town if it was open in the background
     const townOverlay = deps.overlayLayer.querySelector('.town-overlay');
     if (townOverlay) {

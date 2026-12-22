@@ -35,6 +35,7 @@ export function showNarrativeOverlay(config: NarrativeConfig): void {
   let idx = 0;
 
   const overlay = document.createElement('div');
+  overlay.className = 'narrative-overlay';
   overlay.style.cssText = `position:fixed;inset:0;background:${tone.bg};z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;padding:30px;overflow:hidden;`;
 
   // Background image — full width, tone-appropriate opacity

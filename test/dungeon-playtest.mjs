@@ -346,9 +346,10 @@ async function main() {
       const { eventBus } = await import('/src/utils/events.ts');
       eventBus.emit('navigate', scene);
     }, key);
-    await navigate('GuildhallScene');
-    await page.locator('[data-scene="menu"]').click();
-    await page.locator('#menu-quit-title').click();
+    // Leave the run active to exercise the slot activation boundary itself.
+    // Remove the simulated descent overlay before reopening Continue.
+    await page.locator('.narrative-overlay').evaluate((overlay) => overlay.remove());
+    await navigate('TitleScene');
     await continueSlot(1);
     await navigate('DungeonRunScene');
     await page.waitForFunction(() => window.__clowderGame.scene.isActive('DungeonRunScene'));

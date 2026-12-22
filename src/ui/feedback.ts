@@ -1,11 +1,14 @@
 import { getCurrentFestival, getDailyWish } from '../systems/GameSystems';
-import { generateDailyJobs } from '../systems/JobBoard';
+import { commission } from '../systems/Workday';
+import { approaches } from '../systems/Approaches';
 import { getAvailableConversation, getBondPairs, getBondRank } from '../systems/BondSystem';
-import { getGuildFocusLines } from '../systems/GuildFocus';
+import { getLongWinterDay, isRestDay } from '../systems/ProgressionManager';
 import type { SaveData } from '../systems/SaveManager';
 import { esc, textFromEsc } from '../utils/helpers';
 
 export function showToast(overlayLayer: HTMLElement, message: string, durationMs = 2500): HTMLDivElement {
+  // Keep the latest message legible even when several events land together.
+  overlayLayer.querySelectorAll('.toast').forEach(el => el.remove());
   const toast = document.createElement('div');
   toast.className = 'toast';
   toast.textContent = textFromEsc(message);
@@ -15,6 +18,7 @@ export function showToast(overlayLayer: HTMLElement, message: string, durationMs
 }
 
 interface DayRecap {
+  feast?: boolean;
   foodCost: number;
   stationedEarned: number;
   events: string[];
@@ -74,7 +78,7 @@ function buildDayTeasers(save: SaveData | null, day: number): DayTeaser[] {
     });
   }
 
-  const festival = getCurrentFestival(day);
+  const festival = getCurrentFestival(day, save);
   if (festival) {
     teasers.push({
       icon: '\u{1F389}',
@@ -96,13 +100,12 @@ function buildDayTeasers(save: SaveData | null, day: number): DayTeaser[] {
     });
   }
 
-  const previewJobs = generateDailyJobs(save);
-  if (previewJobs.length > 0) {
-    const teaser = previewJobs[Math.floor(Math.random() * previewJobs.length)];
-    teasers.push({
-      icon: '',
-      color: '#6b8ea6',
-      text: `"${teaser.name}" appears on the job board...`,
+  const request = commission(save);
+  if (request) {
+    teasers.unshift({
+      icon: '◆',
+      color: '#f5c46a',
+      text: `Today’s seal · ${request.job.name} with ${approaches[request.game][0]}`,
     });
   }
 
@@ -118,48 +121,36 @@ export function showDayTransitionOverlay(
   playBell();
   const overlay = document.createElement('div');
   overlay.className = 'day-transition-overlay';
-  overlay.style.cssText = `
-    position:fixed;inset:0;background:rgba(0,0,0,0.85);z-index:9999;
-    display:flex;flex-direction:column;align-items:center;justify-content:center;
-    opacity:0;transition:opacity 0.5s;pointer-events:none;
-  `;
-
-  let recapHtml = '';
-  if (recap) {
-    const lines: string[] = [];
-    if (recap.foodCost > 0) lines.push(`Upkeep: -${recap.foodCost} fish`);
-    if (recap.stationedEarned > 0) lines.push(`Stationed: +${recap.stationedEarned} fish`);
-    if (recap.fishRemaining !== undefined) lines.push(`Fish remaining: ${recap.fishRemaining}`);
-    for (const event of recap.events) lines.push(esc(event));
-    if (lines.length > 0) {
-      recapHtml = `<div style="color:#8b7355;font-family:Georgia,serif;font-size:11px;margin-top:12px;text-align:center;max-width:280px">${lines.join('<br>')}</div>`;
-    }
-  }
-
-  const prioritiesHtml = (save ? getGuildFocusLines(save) : []).map((line) =>
-    `<div style="color:${line.color};font-family:Georgia,serif;font-size:10px;margin-top:6px">${esc(line.text)}</div>`
-  ).join('');
-
-  const teaserHtml = buildDayTeasers(save, day).map((teaser) =>
-    `<div style="color:${teaser.color};font-family:Georgia,serif;font-size:10px;margin-top:6px;font-style:italic">${teaser.icon ? `${teaser.icon} ` : ''}${teaser.text}</div>`
-  ).join('');
-
+  const winter = save && getLongWinterDay(save);
+  const title = recap?.feast ? 'Guild feast' : save && isRestDay(save) ? 'Day of Rest' : winter ? 'The Long Winter' : 'A new day dawns';
+  const cat = save?.cats.find(c => !c.specialization && c.level >= 4);
+  const news = buildDayTeasers(save, day);
+  const budget = recap ? [
+    'Upkeep −' + recap.foodCost,
+    recap.stationedEarned ? 'Stations +' + recap.stationedEarned : '',
+    recap.fishRemaining !== undefined ? recap.fishRemaining + ' fish left' : '',
+  ].filter(Boolean).join(' · ') : '';
   overlay.innerHTML = `
-    <div style="color:#c4956a;font-family:Georgia,serif;font-size:28px;margin-bottom:4px">Day ${day}</div>
-    <div style="color:#6b5b3e;font-family:Georgia,serif;font-size:14px">A new day dawns...</div>
-    ${recapHtml}
-    ${prioritiesHtml}
-    ${teaserHtml}
-    <div style="color:#555;font-family:Georgia,serif;font-size:11px;margin-top:20px">Tap to continue</div>
+    <div class="dawn-report">
+      <span class="desk-label">${title}</span>
+      <h2>Day ${day}</h2>
+      ${save && recap?.feast ? `<div class="feast-party">
+        ${save.cats.map(cat => `<img alt="" src="assets/sprites/${cat.breed}/south.png">`).join('')}
+      </div>` : ''}
+      ${budget ? `<strong>${budget}</strong>` : ''}
+      ${recap?.events.map(event => `<p>${esc(event)}</p>`).join('') ?? ''}
+      ${news.map(teaser => `<p class="dawn-tip">${teaser.icon} ${teaser.text}</p>`).join('')}
+      ${cat ? `<p>${esc(cat.name)} is close to specialization. Repeat a favourite job type.</p>` : ''}
+      <button class="desk-action">Start the day</button>
+    </div>
   `;
   document.body.appendChild(overlay);
   requestAnimationFrame(() => {
     overlay.style.opacity = '1';
-    overlay.style.pointerEvents = 'auto';
-    overlay.style.cursor = 'pointer';
+    overlay.querySelector('button')?.focus({ preventScroll: true });
   });
   overlay.addEventListener('click', () => {
     overlay.style.opacity = '0';
-    setTimeout(() => overlay.remove(), 500);
-  });
+    setTimeout(() => overlay.remove(), 200);
+  }, { once: true });
 }

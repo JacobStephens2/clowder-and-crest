@@ -59,7 +59,9 @@ All music tracks in `public/assets/audio/` were generated via [Suno](https://sun
 
 ## Art
 
-All sprites, characters, animations, and pixel art were generated via [PixelLab](https://pixellab.ai) using its MCP server interface — including idle/walk/scratch/sit/eat/sleep animations for all 6 cat breeds, furniture sprites, building exteriors, and the dungeon decor.
+[PixelLab](https://pixellab.ai) generated the cat sprites and animations, furniture sprites, building exteriors, and dungeon decor.
+
+OpenAI's image generation tool created the [four guild room backdrops](docs/guild-room-art.md).
 
 ## AI Development
 

@@ -750,7 +750,7 @@ async function testResultOverlayEscapesCatName() {
       addJournalEntry: () => {},
       onAfterResult: () => {},
       onSpecializationChosen: () => {},
-      catsWorkedToday: new Set(),
+      onStart: () => {},
     });
     showResultOverlay({
       jobName: 'Nest',
@@ -1184,6 +1184,138 @@ function testMigrationStampsCurrentVersion() {
   assert.ok(Array.isArray(loaded!.journal), 'missing journal should be backfilled to []');
   assert.ok(loaded!.dungeonHistory, 'missing dungeonHistory should be backfilled');
 }
+
+const { getApproaches, destination } = await import('../src/systems/Approaches.ts');
+const { getCurrentFestival, updateCombo, getComboMultiplier } = await import('../src/systems/GameSystems.ts');
+const { dailyOffers, workday, openOffers, readyCats, commission, recordSuccess, fitBonus, settleRivalDay } =
+  await import('../src/systems/Workday.ts');
+
+function testWorkdayDrawsAndCalendar() {
+  const opening = ['hunt', 'courier_run', 'sokoban', 'chase'];
+  const save = createDefaultSave('Mallow');
+  for (let day = 1; day <= 4; day++) {
+    save.day = day;
+    const offers = dailyOffers(save);
+    assert.deepEqual(new Set(offers.flatMap(job => getApproaches(job, 1))), new Set(opening));
+    assert.equal(commission(save)?.game, opening[day - 1]);
+  }
+  for (let chapter = 1; chapter <= 7; chapter++) {
+    save.chapter = chapter;
+    for (let day = 1; day <= 49; day++) {
+      save.day = day;
+      const jobs = dailyOffers(save);
+      const request = commission(save);
+      const festival = getCurrentFestival(day, save);
+      assert.equal(!!festival, day % 7 === 6);
+      if (day % 7 === 0) {
+        assert.deepEqual(jobs, []);
+        assert.equal(request, undefined);
+        continue;
+      }
+      assert.equal(new Set(jobs.map(job => job.id)).size, jobs.length);
+      assert.ok(request && jobs.some(job => job.id === request.job.id));
+      assert.ok(getApproaches(request.job, chapter).includes(request.game));
+      if (festival && festival.category !== 'all') assert.equal(request.job.category, festival.category);
+      for (const job of jobs) {
+        const options = getApproaches(job, chapter);
+        assert.ok(options.length >= 2 && options.length === new Set(options).size);
+        assert.ok(['Tavern', 'Docks', 'Mill', 'Cathedral', 'Castle', 'Market'].includes(destination(job)));
+      }
+    }
+  }
+  save.day = 6;
+  save.flags.ratPlagueStarted = true;
+  assert.equal(getCurrentFestival(6, save), null);
+  save.day = 7;
+  assert.ok(dailyOffers(save).length > 0);
+  save.flags.ratPlagueResolved = true;
+  save.flags.longWinterStarted = true;
+  save.day = 8;
+  assert.equal(commission(save), undefined);
+  assert.deepEqual(openOffers(save), []);
+}
+
+function testEarnedSealsAndReload() {
+  const save = createDefaultSave('Willow');
+  const cat = save.cats[0];
+  const first = commission(save)!;
+  updateCombo(cat, 'pest_control', 1);
+  updateCombo(cat, 'courier', 1);
+  assert.equal(getComboMultiplier(validateAndSanitizeSave(save)!.cats[0], 'pest_control', 2), 1.05);
+  assert.equal(getComboMultiplier(createDefaultSave('Other').cats[0], 'pest_control', 2), 1);
+  assert.deepEqual(recordSuccess(save, first.job, cat, first.game, 2), { sealed: true, encore: true, feast: false });
+  assert.deepEqual(readyCats(save), [cat]);
+  assert.deepEqual(commission(save), first);
+  const other = openOffers(save)[0];
+  assert.ok(!recordSuccess(save, other, cat, getApproaches(other, 1)[0], 3).encore);
+  assert.equal(save.flags.guildSeals, 1);
+  assert.equal(readyCats(save).length, 0);
+  workday(save).failed.push(openOffers(save)[0].id);
+  assert.equal(saveModule.writeLiveCheckpoint(1, save), true);
+  const restored = loadFromSlot(1)!;
+  assert.deepEqual(restored.workday, save.workday);
+  assert.deepEqual(commission(restored), first);
+  assert.deepEqual(openOffers(restored), []);
+  assert.deepEqual(readyCats(restored), []);
+  assert.equal(validateAndSanitizeSave({ ...restored, day: 2 })!.workday, undefined);
+
+  save.day++;
+  const second = commission(save)!;
+  assert.equal(readyCats(save).length, 1);
+  assert.deepEqual(recordSuccess(save, second.job, cat, second.game, 1), { sealed: true, encore: false, feast: false });
+  assert.deepEqual(readyCats(save), []);
+  save.day++;
+  const third = commission(save)!;
+  const alternate = getApproaches(third.job, 1).find(option => option !== third.game)!;
+  assert.equal(recordSuccess(save, third.job, cat, alternate, 3).sealed, false);
+  assert.equal(save.flags.guildSeals, 2);
+  save.day++;
+  const fourth = commission(save)!;
+  assert.ok(recordSuccess(save, fourth.job, cat, fourth.game, 3).feast);
+  assert.equal(save.flags.guildSeals, 0);
+  assert.equal(validateAndSanitizeSave(save)!.flags.feastTonight, true);
+
+  cat.traits = [];
+  cat.mood = 'content';
+  for (const stat of first.job.keyStats) cat.stats[stat] = 10;
+  assert.equal(fitBonus(first.job, cat), 3);
+  for (const stat of first.job.keyStats) cat.stats[stat] = 1;
+  assert.equal(fitBonus(first.job, cat), 0);
+  localStorageMock.clear();
+}
+
+function testSavedPremiumAndRivalContracts() {
+  const save = createDefaultSave('Mica');
+  save.chapter = 6;
+  save.cats = Array.from({ length: 5 }, (_, i) => ({ ...save.cats[0], id: 'cat_' + i }));
+  save.totalJobsCompleted = 100;
+  save.totalFishEarned = 1000;
+  const today = workday(save);
+  assert.equal(today.premium.length, 1);
+  assert.equal(today.contested.length, 2);
+  assert.ok(!today.contested.includes(today.premium[0]));
+  assert.deepEqual(dailyOffers(validateAndSanitizeSave(save)!), dailyOffers(save));
+  assert.equal(checkChapterAdvance(save), false);
+  const lost = structuredClone(save);
+  assert.deepEqual(settleRivalDay(lost), { lost: 2, influence: 2 });
+  assert.ok(!lost.flags.rivalDefeated);
+  today.won.push(...today.contested);
+  assert.deepEqual(settleRivalDay(save), { lost: 0, influence: 0 });
+  assert.equal(checkChapterAdvance(save), true);
+  assert.equal(save.chapter, 7);
+
+  const plague = createDefaultSave('Pip');
+  plague.flags = { ratPlagueStarted: true, prePlaguePestJobs: 12, plaguePestDone: 1, plagueStationed: 2 };
+  plague.totalJobsCompleted = 14;
+  assert.equal(progressionModule.getPlagueProgress(plague), 4);
+  assert.equal(progressionModule.checkRatPlagueResolution(plague), false);
+  plague.totalJobsCompleted++;
+  assert.equal(progressionModule.checkRatPlagueResolution(plague), true);
+}
+
+testWorkdayDrawsAndCalendar();
+testEarnedSealsAndReload();
+testSavedPremiumAndRivalContracts();
 
 testSaveMigrationNormalizesTraits();
 testTraitScoringUsesNormalizedIds();
