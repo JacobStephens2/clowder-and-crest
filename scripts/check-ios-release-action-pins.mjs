@@ -40,6 +40,23 @@ function referencesSecret(value, name) {
   return pattern.test(value);
 }
 
+// "|" and ">" start a block scalar. The body is text, so a uses line in it
+// is not the action GitHub runs.
+function isBlockScalarHeader(rawValue) {
+  let value = rawValue.trim();
+  const commentAt = value.search(/\s+#/);
+  if (commentAt !== -1) value = value.slice(0, commentAt).trim();
+  return /^[|>]([1-9][+-]?|[+-][1-9]?)?$/.test(value);
+}
+
+function opensBlockScalar(body) {
+  let rest = body;
+  if (rest.startsWith('- ')) rest = rest.slice(2);
+  const colon = rest.indexOf(':');
+  if (colon <= 0) return false;
+  return isBlockScalarHeader(rest.slice(colon + 1));
+}
+
 const lines = text.split(/\r?\n/);
 let inJobs = false;
 let currentJob = null;
@@ -52,19 +69,31 @@ function stepsFor(name) {
   return jobs.get(name);
 }
 
+let blockScalarIndent = null;
+
 for (let index = 0; index < lines.length; index += 1) {
   const line = lines[index];
   const trimmed = line.trim();
+  const indent = line.match(/^ */)[0].length;
+
+  if (blockScalarIndent !== null) {
+    if (!trimmed || indent > blockScalarIndent) continue;
+    blockScalarIndent = null;
+  }
+
   if (!trimmed || trimmed.startsWith('#')) continue;
 
-  const indent = line.match(/^ */)[0].length;
   const body = line.slice(indent);
+  const armBlock = () => {
+    if (opensBlockScalar(body)) blockScalarIndent = indent;
+  };
 
   if (indent === 0 && body === 'jobs:') {
     inJobs = true;
     currentJob = null;
     inSteps = false;
     currentStep = null;
+    armBlock();
     continue;
   }
   if (indent === 0) {
@@ -72,25 +101,37 @@ for (let index = 0; index < lines.length; index += 1) {
     currentJob = null;
     inSteps = false;
     currentStep = null;
+    armBlock();
     continue;
   }
-  if (!inJobs) continue;
+  if (!inJobs) {
+    armBlock();
+    continue;
+  }
 
   if (indent === 2 && body.endsWith(':') && !body.startsWith('- ')) {
     currentJob = body.slice(0, -1).trim();
     inSteps = false;
     currentStep = null;
     stepsFor(currentJob);
+    armBlock();
     continue;
   }
-  if (!currentJob) continue;
+  if (!currentJob) {
+    armBlock();
+    continue;
+  }
 
   if (body === 'steps:') {
     inSteps = true;
     currentStep = null;
+    armBlock();
     continue;
   }
-  if (!inSteps) continue;
+  if (!inSteps) {
+    armBlock();
+    continue;
+  }
 
   if (body.startsWith('- ')) {
     currentStep = { uses: null, usesLine: 0, with: [], inWith: false, withIndent: 0 };
@@ -100,21 +141,27 @@ for (let index = 0; index < lines.length; index += 1) {
       currentStep.uses = usesValue(rest.slice('uses:'.length));
       currentStep.usesLine = index + 1;
     }
+    armBlock();
     continue;
   }
 
-  if (!currentStep) continue;
+  if (!currentStep) {
+    armBlock();
+    continue;
+  }
 
   if (body.startsWith('uses:')) {
     currentStep.uses = usesValue(body.slice('uses:'.length));
     currentStep.usesLine = index + 1;
     currentStep.inWith = false;
+    armBlock();
     continue;
   }
 
   if (body === 'with:' || body.startsWith('with:')) {
     currentStep.inWith = true;
     currentStep.withIndent = indent;
+    armBlock();
     continue;
   }
 
@@ -127,12 +174,14 @@ for (let index = 0; index < lines.length; index += 1) {
         line: index + 1,
       });
     }
+    armBlock();
     continue;
   }
 
   if (currentStep.inWith && indent <= currentStep.withIndent) {
     currentStep.inWith = false;
   }
+  armBlock();
 }
 
 const job = jobs.get('build-ipa');
