@@ -9,6 +9,10 @@
 
 ## Guild jobs
 
+**Workday**
+
+The guild’s record for one game day of the offers drawn, their terms, which jobs the guild won or failed, and which cats used their turn.
+
 **Approach**
 
 A minigame a cat can play to complete a job. The available approaches depend on the job category and chapter.

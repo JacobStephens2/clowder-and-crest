@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mock } from 'node:test';
 import { esc } from '../src/utils/helpers.ts';
 import type { SaveData } from '../src/systems/SaveManager.ts';
+import type { Approach } from '../src/systems/Approaches.ts';
 import { MemoryStorage } from './helpers/MemoryStorage';
 import { seedSaveSlot } from './helpers/seedSaveSlot';
 
@@ -1187,7 +1188,7 @@ function testMigrationStampsCurrentVersion() {
 
 const { getApproaches, destination } = await import('../src/systems/Approaches.ts');
 const { getCurrentFestival, updateCombo, getComboMultiplier } = await import('../src/systems/GameSystems.ts');
-const { dailyOffers, workday, openOffers, readyCats, commission, recordSuccess, fitBonus, settleRivalDay } =
+const { dailyOffers, workday, openOffers, readyCats, commission, resolveJobAttempt, fitBonus, settleRivalDay } =
   await import('../src/systems/Workday.ts');
 
 function testWorkdayDrawsAndCalendar() {
@@ -1235,43 +1236,167 @@ function testWorkdayDrawsAndCalendar() {
   assert.deepEqual(openOffers(save), []);
 }
 
+function testFreeRetriesUntilFirstWin() {
+  const save = createDefaultSave('Clover');
+  const cat = save.cats[0];
+  const { job, game } = commission(save)!;
+  const ids = { jobId: job.id, catId: cat.id };
+  const original = structuredClone(save);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const result = resolveJobAttempt(save, { ...ids, kind: 'quit' });
+    assert.equal(result.kind, 'retry');
+    assert.deepEqual(result.job, job);
+    assert.equal(result.cat, cat);
+    assert.deepEqual(save, original);
+  }
+  const win = { ...ids, kind: 'win', approach: game, stars: 2 } as const;
+  const result = resolveJobAttempt(save, win);
+  assert.equal(result.kind, 'won');
+  assert.ok(result.sealed && result.encore && !result.feast);
+  assert.equal(save.totalJobsCompleted, 1);
+  assert.deepEqual(save.completedJobs, [job.id]);
+  assert.deepEqual(readyCats(save), [cat]);
+  assert.deepEqual(commission(save), { job, game });
+  const afterWin = structuredClone(save);
+  assert.equal(resolveJobAttempt(save, win).kind, 'ignored');
+  assert.equal(resolveJobAttempt(save, { ...ids, kind: 'quit' }).kind, 'ignored');
+  assert.deepEqual(save, afterWin);
+
+  const next = openOffers(save)[0];
+  save.fish = 1;
+  const quit = { kind: 'quit', jobId: next.id, catId: cat.id } as const;
+  const failure = resolveJobAttempt(save, quit);
+  assert.equal(failure.kind, 'failed');
+  assert.equal(failure.fishLost, 1);
+  assert.equal(save.fish, 0);
+  assert.equal(cat.mood, 'tired');
+  assert.deepEqual(readyCats(save), []);
+  assert.deepEqual(workday(save).failed, [next.id]);
+  assert.deepEqual(commission(save), { job, game });
+  assert.equal(save.totalJobsCompleted, 1);
+  assert.deepEqual(save.completedJobs, [job.id]);
+}
+
+function testQuitCostsOnRestoredPremiumOffers() {
+  const guild = createDefaultSave('Ivy');
+  guild.chapter = 6;
+  guild.totalJobsCompleted = 1;
+  guild.fish = 50;
+  const job = dailyOffers(guild).find(offer => offer.category === 'shadow')!;
+  const base = jobBoardModule.getJob(job.id)!.baseReward;
+  assert.equal(job.baseReward, Math.floor(base * 1.5));
+  const penalty = Math.floor(job.baseReward * 0.3);
+  for (const [before, after] of [
+    ['happy', 'content'], ['content', 'tired'], ['tired', 'unhappy'], ['unhappy', 'unhappy'],
+  ] as const) {
+    const save = validateAndSanitizeSave(guild)!;
+    const cat = save.cats[0];
+    cat.mood = before;
+    const result = resolveJobAttempt(save, { kind: 'quit', jobId: job.id, catId: cat.id });
+    assert.equal(result.kind, 'failed');
+    assert.equal(result.fishLost, penalty);
+    assert.equal(save.fish, 50 - penalty);
+    assert.equal(cat.mood, after);
+    assert.deepEqual(result.job, job);
+    assert.equal(result.cat, cat);
+    assert.deepEqual(readyCats(save), []);
+    assert.ok(!openOffers(save).some(offer => offer.id === job.id));
+  }
+}
+
+function testIneligibleJobAttempts() {
+  const save = createDefaultSave('Birch');
+  const { job, game } = commission(save)!;
+  const cat = save.cats[0];
+  const win = { kind: 'win', jobId: job.id, catId: cat.id, approach: game, stars: 3 } as const;
+  const quit = { kind: 'quit', jobId: job.id, catId: cat.id } as const;
+  const original = structuredClone(save);
+  assert.equal(resolveJobAttempt(save, { kind: 'quit' }).kind, 'ignored');
+  assert.equal(resolveJobAttempt(save, { ...win, approach: undefined }).kind, 'ignored');
+  for (const attempt of [win, quit]) {
+    assert.equal(resolveJobAttempt(save, { ...attempt, jobId: 'missing' }).kind, 'ignored');
+    assert.equal(resolveJobAttempt(save, { ...attempt, catId: 'missing' }).kind, 'ignored');
+  }
+  assert.deepEqual(save, original);
+
+  save.stationedCats.push({ catId: cat.id, jobId: openOffers(save).find(j => j.id !== job.id)!.id, dayStarted: save.day });
+  const stationed = structuredClone(save);
+  assert.equal(resolveJobAttempt(save, win).kind, 'ignored');
+  assert.equal(resolveJobAttempt(save, quit).kind, 'ignored');
+  assert.deepEqual(save, stationed);
+}
+
 function testEarnedSealsAndReload() {
   const save = createDefaultSave('Willow');
   const cat = save.cats[0];
+  function win(jobId: string, approach: Approach, stars: number) {
+    const result = resolveJobAttempt(save, { kind: 'win', jobId, catId: cat.id, approach, stars });
+    assert.equal(result.kind, 'won');
+    return result;
+  }
   const first = commission(save)!;
   updateCombo(cat, 'pest_control', 1);
   updateCombo(cat, 'courier', 1);
   assert.equal(getComboMultiplier(validateAndSanitizeSave(save)!.cats[0], 'pest_control', 2), 1.05);
   assert.equal(getComboMultiplier(createDefaultSave('Other').cats[0], 'pest_control', 2), 1);
-  assert.deepEqual(recordSuccess(save, first.job, cat, first.game, 2), { sealed: true, encore: true, feast: false });
+  assert.ok(win(first.job.id, first.game, 2).encore);
   assert.deepEqual(readyCats(save), [cat]);
   assert.deepEqual(commission(save), first);
   const other = openOffers(save)[0];
-  assert.ok(!recordSuccess(save, other, cat, getApproaches(other, 1)[0], 3).encore);
+  assert.ok(!win(other.id, getApproaches(other, 1)[0], 3).encore);
   assert.equal(save.flags.guildSeals, 1);
   assert.equal(readyCats(save).length, 0);
-  workday(save).failed.push(openOffers(save)[0].id);
+  const last = openOffers(save)[0];
+  const quit = { kind: 'quit', jobId: last.id, catId: cat.id } as const;
+  const worked = structuredClone(save);
+  assert.equal(resolveJobAttempt(save, quit).kind, 'ignored');
+  assert.equal(resolveJobAttempt(save, { ...quit, kind: 'win', approach: getApproaches(last, 1)[0], stars: 3 }).kind, 'ignored');
+  assert.deepEqual(save, worked);
+
+  const helper = { ...createDefaultSave('Moss').cats[0], id: 'moss', isPlayer: false };
+  save.cats.push(helper);
+  const loss = resolveJobAttempt(save, { ...quit, catId: helper.id });
+  assert.equal(loss.kind, 'failed');
+  assert.equal(save.fish, 15 - Math.floor(last.baseReward * 0.3));
+  assert.equal(helper.mood, 'tired');
+  assert.deepEqual(openOffers(save), []);
+  assert.deepEqual(readyCats(save), []);
+  assert.deepEqual(commission(save), first);
   assert.equal(saveModule.writeLiveCheckpoint(1, save), true);
   const restored = loadFromSlot(1)!;
   assert.deepEqual(restored.workday, save.workday);
+  assert.equal(restored.fish, save.fish);
+  assert.deepEqual(restored.cats.map(c => c.mood), ['content', 'tired']);
+  assert.equal(restored.totalJobsCompleted, 2);
+  assert.deepEqual(restored.completedJobs, [first.job.id, other.id]);
   assert.deepEqual(commission(restored), first);
   assert.deepEqual(openOffers(restored), []);
   assert.deepEqual(readyCats(restored), []);
   assert.equal(validateAndSanitizeSave({ ...restored, day: 2 })!.workday, undefined);
+  const spare = { ...helper, id: 'fern', name: 'Fern' };
+  restored.cats.push(spare);
+  const afterReload = structuredClone(restored);
+  assert.equal(resolveJobAttempt(restored, { ...quit, catId: spare.id }).kind, 'ignored');
+  assert.deepEqual(restored, afterReload);
 
   save.day++;
   const second = commission(save)!;
-  assert.equal(readyCats(save).length, 1);
-  assert.deepEqual(recordSuccess(save, second.job, cat, second.game, 1), { sealed: true, encore: false, feast: false });
-  assert.deepEqual(readyCats(save), []);
+  assert.deepEqual(readyCats(save), [cat, helper]);
+  const single = win(second.job.id, second.game, 1);
+  assert.ok(single.sealed && !single.encore && !single.feast);
+  assert.deepEqual(readyCats(save), [helper]);
   save.day++;
   const third = commission(save)!;
   const alternate = getApproaches(third.job, 1).find(option => option !== third.game)!;
-  assert.equal(recordSuccess(save, third.job, cat, alternate, 3).sealed, false);
+  const ordinary = win(third.job.id, alternate, 3);
+  assert.ok(!ordinary.sealed && !ordinary.encore);
+  assert.deepEqual(readyCats(save), [helper]);
   assert.equal(save.flags.guildSeals, 2);
   save.day++;
   const fourth = commission(save)!;
-  assert.ok(recordSuccess(save, fourth.job, cat, fourth.game, 3).feast);
+  assert.ok(win(fourth.job.id, fourth.game, 3).feast);
+  assert.equal(save.totalJobsCompleted, 5);
+  assert.deepEqual(save.completedJobs, [...new Set([first.job.id, other.id, second.job.id, third.job.id, fourth.job.id])]);
   assert.equal(save.flags.guildSeals, 0);
   assert.equal(validateAndSanitizeSave(save)!.flags.feastTonight, true);
 
@@ -1299,7 +1424,14 @@ function testSavedPremiumAndRivalContracts() {
   const lost = structuredClone(save);
   assert.deepEqual(settleRivalDay(lost), { lost: 2, influence: 2 });
   assert.ok(!lost.flags.rivalDefeated);
-  today.won.push(...today.contested);
+  for (const jobId of today.contested) {
+    const job = openOffers(save).find(offer => offer.id === jobId)!;
+    const result = resolveJobAttempt(save, {
+      kind: 'win', jobId, catId: readyCats(save)[0].id, approach: getApproaches(job, save.chapter)[0], stars: 2,
+    });
+    assert.equal(result.kind, 'won');
+    assert.equal(result.job.contested, true);
+  }
   assert.deepEqual(settleRivalDay(save), { lost: 0, influence: 0 });
   assert.equal(checkChapterAdvance(save), true);
   assert.equal(save.chapter, 7);
@@ -1314,6 +1446,9 @@ function testSavedPremiumAndRivalContracts() {
 }
 
 testWorkdayDrawsAndCalendar();
+testFreeRetriesUntilFirstWin();
+testQuitCostsOnRestoredPremiumOffers();
+testIneligibleJobAttempts();
 testEarnedSealsAndReload();
 testSavedPremiumAndRivalContracts();
 

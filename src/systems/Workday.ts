@@ -67,10 +67,34 @@ export function sealCount(save: SaveData): number {
   return Math.max(0, Math.floor(Number(save.flags.guildSeals) || 0)) % 3;
 }
 
-export function recordSuccess(save: SaveData, job: JobDef, cat: CatSaveData, game: Approach, stars: number) {
+type JobAttempt = { jobId?: string; catId?: string } & (
+  | { kind: 'win'; approach: Approach | undefined; stars: number }
+  | { kind: 'quit' }
+);
+
+export function resolveJobAttempt(save: SaveData, attempt: JobAttempt) {
+  if (!attempt.jobId || !attempt.catId) return { kind: 'ignored' } as const;
+  if (attempt.kind === 'win' && !attempt.approach) return { kind: 'ignored' } as const;
+  const job = openOffers(save).find(j => j.id === attempt.jobId);
+  const cat = readyCats(save).find(c => c.id === attempt.catId);
+  if (!job || !cat) return { kind: 'ignored' } as const;
+
   const today = workday(save);
+  if (attempt.kind === 'quit') {
+    if (save.totalJobsCompleted === 0) return { kind: 'retry', job, cat } as const;
+    today.failed.push(job.id);
+    today.worked.push(cat.id);
+    if (cat.mood === 'happy') cat.mood = 'content';
+    else if (cat.mood === 'content') cat.mood = 'tired';
+    else cat.mood = 'unhappy';
+    const fishLost = Math.min(save.fish, Math.floor(job.baseReward * 0.3));
+    save.fish -= fishLost;
+    return { kind: 'failed', job, cat, fishLost } as const;
+  }
+
+  const { approach, stars } = attempt;
   const request = commission(save);
-  const sealed = request?.job.id === job.id && request.game === game && save.flags.lastSealDay !== save.day;
+  const sealed = request?.job.id === job.id && request.game === approach && save.flags.lastSealDay !== save.day;
   const encore = sealed && stars >= 2;
   if (sealed) {
     const count = sealCount(save) + 1;
@@ -80,7 +104,9 @@ export function recordSuccess(save: SaveData, job: JobDef, cat: CatSaveData, gam
   }
   today.won.push(job.id);
   if (!encore) today.worked.push(cat.id);
-  return { sealed, encore, feast: sealed && !!save.flags.feastTonight };
+  save.totalJobsCompleted++;
+  if (!save.completedJobs.includes(job.id)) save.completedJobs.push(job.id);
+  return { kind: 'won', job, cat, approach, sealed, encore, feast: sealed && !!save.flags.feastTonight } as const;
 }
 
 export function settleRivalDay(save: SaveData) {
