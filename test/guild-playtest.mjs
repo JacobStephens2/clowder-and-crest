@@ -26,6 +26,12 @@ async function title() {
   await page.waitForFunction(() => window.__clowderGame?.scene.isActive('TitleScene'), null, { timeout: 30000 });
   await sleep(500);
 }
+async function quitHunt(showTutorial = false) {
+  await click('[data-game=hunt]');
+  if (showTutorial) await click('.scene-tutorial');
+  await page.waitForFunction(() => window.__clowderGame?.scene.isActive('HuntScene'));
+  await canvas(195, 770);
+}
 async function playHunt() {
   let caught = false;
   for (let i = 0; i < 800; i++) {
@@ -98,10 +104,7 @@ try {
   await click('.first-job .desk-action');
   const firstJob = await page.locator('.job-picker h2').innerText();
   for (let attempt = 0; attempt < 2; attempt++) {
-    await click('[data-game=hunt]');
-    if (attempt === 0) await click('.scene-tutorial');
-    await sleep(400);
-    await canvas(195, 770);
+    await quitHunt(attempt === 0);
     await page.waitForSelector('.job-picker');
     assert.equal(await page.locator('.job-picker h2').innerText(), firstJob);
     assert.match(await page.locator('.job-lead').innerText(), /Juniper/);
@@ -145,9 +148,7 @@ try {
       const jobId = await hunt.getAttribute('data-job-id');
       const pay = parseInt(await hunt.locator('.offer-pay').innerText(), 10);
       await hunt.click();
-      await click('[data-game=hunt]');
-      await sleep(400);
-      await canvas(195, 770);
+      await quitHunt();
       await page.locator('#roster-desk .desk-cat').filter({ hasText: 'Worked' }).waitFor();
       const failed = await save();
       assert.deepEqual(failed.workday.failed, [jobId]);
