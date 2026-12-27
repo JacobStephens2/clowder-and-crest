@@ -45,12 +45,21 @@ export function fitBonus(job: JobDef, cat: CatSaveData): number {
 }
 
 export function commission(save: SaveData): { job: JobDef; game: Approach } | undefined {
+  const offers = dailyOffers(save);
+  // Resolving a crisis can bring a festival back mid-day. Keep the original
+  // request through that change and reload, using only IDs from today's board.
+  if (save.flags.commissionDay === save.day) {
+    const job = offers.find(offer => offer.id === save.flags.commissionJob);
+    const game = job && getApproaches(job, save.chapter).find(key => key === save.flags.commissionGame);
+    if (job && game) return { job, game };
+  }
+
   // Rotate through distinct approaches, so a board full of similar jobs
   // cannot crowd out the less common ones. Include completed offers here:
   // completing one job should never move today's seal onto a second job.
   const options = new Map<Approach, JobDef>();
   const festival = getCurrentFestival(save.day, save);
-  for (const job of dailyOffers(save)) {
+  for (const job of offers) {
     if (festival && festival.category !== 'all' && job.category !== festival.category) continue;
     for (const key of getApproaches(job, save.chapter)) {
       if (!options.has(key)) options.set(key, job);
@@ -61,7 +70,11 @@ export function commission(save: SaveData): { job: JobDef; game: Approach } | un
   const games = save.chapter === 1 && !festival ? opening : [...options.keys()];
   const game = games[(save.day - 1) % games.length];
   const job = options.get(game);
-  return job && { job, game };
+  if (!job) return;
+  save.flags.commissionDay = save.day;
+  save.flags.commissionJob = job.id;
+  save.flags.commissionGame = game;
+  return { job, game };
 }
 
 export function sealCount(save: SaveData): number {

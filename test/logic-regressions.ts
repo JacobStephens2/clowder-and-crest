@@ -1326,6 +1326,30 @@ function testIneligibleJobAttempts() {
   assert.deepEqual(save, stationed);
 }
 
+function testCommissionWhenPlagueResolves() {
+  const save = createDefaultSave('Clover');
+  save.day = 6;
+  save.chapter = 3;
+  save.totalJobsCompleted = 14;
+  save.flags = { ratPlagueStarted: true, prePlaguePestJobs: 10 };
+  save.workday = {
+    day: 6,
+    offers: ['mill_mousing', 'shadow_eavesdrop', 'market_letter', 'estate_nightwatch'],
+    premium: ['shadow_eavesdrop'],
+    contested: [], won: [], failed: [], worked: [],
+  };
+  const first = commission(save)!;
+  const result = resolveJobAttempt(save, {
+    kind: 'win', jobId: first.job.id, catId: save.cats[0].id,
+    approach: first.game, stars: 2,
+  });
+  assert.equal(result.kind, 'won');
+  assert.equal(result.encore, true);
+  assert.equal(progressionModule.checkRatPlagueResolution(save), true);
+  assert.deepEqual(commission(save), first);
+  assert.deepEqual(commission(validateAndSanitizeSave(save)!), first);
+}
+
 function testEarnedSealsAndReload() {
   const save = createDefaultSave('Willow');
   const cat = save.cats[0];
@@ -1450,6 +1474,7 @@ testFreeRetriesUntilFirstWin();
 testQuitCostsOnRestoredPremiumOffers();
 testIneligibleJobAttempts();
 testEarnedSealsAndReload();
+testCommissionWhenPlagueResolves();
 testSavedPremiumAndRivalContracts();
 
 testSaveMigrationNormalizesTraits();
