@@ -42,6 +42,12 @@ export function getTraitLabel(trait: string): string {
   return TRAIT_LABELS[normalizeTraitId(trait)] ?? trait;
 }
 
+export function lowerMood(cat: CatSaveData): void {
+  if (cat.mood === 'happy') cat.mood = 'content';
+  else if (cat.mood === 'content') cat.mood = 'tired';
+  else cat.mood = 'unhappy';
+}
+
 export function getBreed(id: string): BreedDef | undefined {
   return breeds.find((b) => b.id === id);
 }

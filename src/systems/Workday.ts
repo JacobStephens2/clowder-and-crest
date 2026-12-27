@@ -1,5 +1,6 @@
 import type { CatSaveData, SaveData, Workday } from './SaveManager';
 import { getApproaches, type Approach } from './Approaches';
+import { lowerMood } from './CatManager';
 import { generateDailyJobs, getJob, getStatMatchScore, makeOffer, type JobDef } from './JobBoard';
 import { getCurrentFestival } from './GameSystems';
 import { isRestDay, getLongWinterDay } from './ProgressionManager';
@@ -84,9 +85,7 @@ export function resolveJobAttempt(save: SaveData, attempt: JobAttempt) {
     if (save.totalJobsCompleted === 0) return { kind: 'retry', job, cat } as const;
     today.failed.push(job.id);
     today.worked.push(cat.id);
-    if (cat.mood === 'happy') cat.mood = 'content';
-    else if (cat.mood === 'content') cat.mood = 'tired';
-    else cat.mood = 'unhappy';
+    lowerMood(cat);
     const fishLost = Math.min(save.fish, Math.floor(job.baseReward * 0.3));
     save.fish -= fishLost;
     return { kind: 'failed', job, cat, fishLost } as const;

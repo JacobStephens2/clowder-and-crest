@@ -32,7 +32,7 @@ import {
   addJournalEntry,
   getPlayerPronouns,
 } from './systems/SaveManager';
-import { createCat, getBreed, addXp, hasTrait } from './systems/CatManager';
+import { createCat, getBreed, addXp, hasTrait, lowerMood } from './systems/CatManager';
 import { earnFish, spendFish, calculateReward, collectStationedEarnings, isCatStationed } from './systems/Economy';
 import { commission, workday, openOffers, readyCats, fitBonus, resolveJobAttempt, settleRivalDay } from './systems/Workday';
 import { destination, type Approach } from './systems/Approaches';
@@ -1738,11 +1738,7 @@ function advanceDay(): { feast?: boolean; foodCost: number; stationedEarned: num
       delete gameState.flags.saintBlessing;
       showToast('Saint\'s Blessing protected the guild from hunger!');
     } else {
-      for (const cat of gameState.cats) {
-        if (cat.mood === 'happy') cat.mood = 'content';
-        else if (cat.mood === 'content') cat.mood = 'tired';
-        else cat.mood = 'unhappy';
-      }
+      for (const cat of gameState.cats) lowerMood(cat);
     }
 
     // If broke two days in a row, an unhappy non-player cat may leave
@@ -1838,9 +1834,7 @@ function advanceDay(): { feast?: boolean; foodCost: number; stationedEarned: num
       const healthyCats = gameState.cats.filter((c) => c.mood !== 'unhappy');
       if (healthyCats.length > 0) {
         const sickCat = healthyCats[Math.floor(Math.random() * healthyCats.length)];
-        if (sickCat.mood === 'happy') sickCat.mood = 'content';
-        else if (sickCat.mood === 'content') sickCat.mood = 'tired';
-        else sickCat.mood = 'unhappy';
+        lowerMood(sickCat);
         showToast(`The plague weighs on ${sickCat.name}. Mood dropped.`);
       }
     }
@@ -1885,9 +1879,7 @@ function advanceDay(): { feast?: boolean; foodCost: number; stationedEarned: num
     const eligibleMood = gameState.cats.filter((c) => !c.isPlayer && c.mood !== 'unhappy');
     if (eligibleMood.length > 0 && winterDay <= 3) {
       const target = eligibleMood[Math.floor(Math.random() * eligibleMood.length)];
-      if (target.mood === 'happy') target.mood = 'content';
-      else if (target.mood === 'content') target.mood = 'tired';
-      else target.mood = 'unhappy';
+      lowerMood(target);
       setTimeout(() => showToast(`The cold wears on ${target.name}.`), 1400);
     }
 
@@ -2016,9 +2008,7 @@ function advanceDay(): { feast?: boolean; foodCost: number; stationedEarned: num
 
         document.getElementById('crisis-ignore')!.addEventListener('click', () => {
           crisis.remove();
-          if (crisisCat.mood === 'happy') crisisCat.mood = 'content';
-          else if (crisisCat.mood === 'content') crisisCat.mood = 'tired';
-          else crisisCat.mood = 'unhappy';
+          lowerMood(crisisCat);
           showToast(`${crisisCat.name} is disappointed you didn't help.`);
           saveGame(gameState!);
         });
