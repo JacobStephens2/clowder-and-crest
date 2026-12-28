@@ -26,6 +26,12 @@ async function title() {
   await page.waitForFunction(() => window.__clowderGame?.scene.isActive('TitleScene'), null, { timeout: 30000 });
   await sleep(500);
 }
+async function quitHunt(showTutorial = false) {
+  await click('[data-game=hunt]');
+  if (showTutorial) await click('.scene-tutorial');
+  await page.waitForFunction(() => window.__clowderGame?.scene.isActive('HuntScene'));
+  await canvas(195, 770);
+}
 async function playHunt() {
   let caught = false;
   for (let i = 0; i < 800; i++) {
@@ -96,13 +102,18 @@ try {
   await click('.cat-name-submit');
   await page.getByRole('button', { name: 'Skip', exact: true }).click();
   await click('.first-job .desk-action');
-  await click('[data-game=hunt]');
-  await click('.scene-tutorial');
-  await sleep(400);
-  await canvas(195, 770);
-  await page.waitForSelector('.job-picker');
-  assert.equal((await save()).fish, 15);
-  assert.deepEqual((await save()).workday.failed, []);
+  const firstJob = await page.locator('.job-picker h2').innerText();
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await quitHunt(attempt === 0);
+    await page.waitForSelector('.job-picker');
+    assert.equal(await page.locator('.job-picker h2').innerText(), firstJob);
+    assert.match(await page.locator('.job-lead').innerText(), /Juniper/);
+    assert.equal(await page.locator('.job-picker [data-game]').count(), 2);
+    const retry = await save();
+    assert.equal(retry.fish, 15);
+    assert.deepEqual(retry.workday.failed, []);
+    assert.deepEqual(retry.workday.worked, []);
+  }
   for (const [name, play] of [['hunt', playHunt], ['courier_run', playSprint], ['sokoban', playCrates]]) {
     if (name !== 'hunt') await click('#jobs-desk .featured');
     await click('.minigame-btn.featured[data-game=' + name + ']');
@@ -130,7 +141,25 @@ try {
       assert.equal(await page.locator('#jobs-desk .stamped').count(), 1);
       assert.equal(await page.locator('#roster-desk .ready').count(), 1);
     }
-    await click('#guild-desks [data-desk=end]');
+    if (name === 'sokoban') {
+      // Spend the Encore on a different job. The guild always draws pest control in chapter one.
+      await click('#jobs-desk .square-jobs');
+      const hunt = page.locator('.town-overlay .offer').filter({ hasText: 'Rat Hunt' }).first();
+      const jobId = await hunt.getAttribute('data-job-id');
+      const pay = parseInt(await hunt.locator('.offer-pay').innerText(), 10);
+      await hunt.click();
+      await quitHunt();
+      await page.locator('#roster-desk .desk-cat').filter({ hasText: 'Worked' }).waitFor();
+      const failed = await save();
+      assert.deepEqual(failed.workday.failed, [jobId]);
+      assert.deepEqual(failed.workday.worked, [earned.cats[0].id]);
+      assert.equal(failed.fish, earned.fish - Math.floor(pay * 0.3));
+      assert.equal(failed.totalJobsCompleted, 3);
+      assert.equal(await page.locator('.job-picker').count(), 0);
+      await click('#end-day-yes');
+    } else {
+      await click('#guild-desks [data-desk=end]');
+    }
     await page.waitForSelector('.dawn-report');
     if (name === 'sokoban') {
       assert.match(await page.locator('.dawn-report').innerText(), /Guild feast/);
@@ -169,7 +198,7 @@ try {
   assert.equal(await page.locator('#jobs-desk').isVisible(), false);
   assert.equal(await page.locator('.town-overlay .offer').count(), 3);
   assert.deepEqual(errors, []);
-  console.log('Free retry, reload, encore, feast, recruitment, assignment, responsive board passed.');
+  console.log('Free retries, reload, encore, paid quit, feast, recruitment, assignment, responsive board passed.');
 } catch (error) {
   await shot('failure');
   console.error(errors, (await page.locator('body').innerText()).slice(-360));

@@ -32,9 +32,9 @@ import {
   addJournalEntry,
   getPlayerPronouns,
 } from './systems/SaveManager';
-import { createCat, getBreed, addXp, hasTrait } from './systems/CatManager';
+import { createCat, getBreed, addXp, hasTrait, lowerMood } from './systems/CatManager';
 import { earnFish, spendFish, calculateReward, collectStationedEarnings, isCatStationed } from './systems/Economy';
-import { commission, workday, openOffers, readyCats, fitBonus, recordSuccess, settleRivalDay } from './systems/Workday';
+import { commission, workday, openOffers, readyCats, fitBonus, resolveJobAttempt, settleRivalDay } from './systems/Workday';
 import { destination, type Approach } from './systems/Approaches';
 import { getJob, getStatMatchScore, type JobDef } from './systems/JobBoard';
 import { getPuzzleByDifficulty, generatePuzzle } from './systems/PuzzleGenerator';
@@ -1426,14 +1426,13 @@ eventBus.on('puzzle-complete', ({ puzzleId, moves, minMoves, stars, jobId, catId
     return;
   }
 
-  const job = openOffers(gameState).find(j => j.id === jobId);
-  const cat = readyCats(gameState).find(c => c.id === catId);
-  const approach = activeApproach;
+  const result = resolveJobAttempt(gameState, { kind: 'win', jobId, catId, approach: activeApproach, stars });
   activeApproach = undefined;
-  if (!job || !cat || !approach) {
+  if (result.kind !== 'won') {
     switchScene('GuildhallScene');
     return;
   }
+  const { job, cat, approach, sealed, encore, feast } = result;
 
   let baseReward = calculateReward(job.baseReward, job.maxReward, stars);
   const rewardHighlights: string[] = [];
@@ -1524,11 +1523,7 @@ eventBus.on('puzzle-complete', ({ puzzleId, moves, minMoves, stars, jobId, catId
   earnFish(gameState, reward);
   playSfx('purr');
   playSfx('fish_earn', 0.3);
-  gameState.totalJobsCompleted++;
   applyReputationShift(gameState, job);
-  if (!gameState.completedJobs.includes(job.id)) {
-    gameState.completedJobs.push(job.id);
-  }
 
   // Record puzzle stars
   const prev = gameState.puzzlesCompleted[puzzleId] ?? 0;
@@ -1575,10 +1570,9 @@ eventBus.on('puzzle-complete', ({ puzzleId, moves, minMoves, stars, jobId, catId
     }
   }
 
-  const result = recordSuccess(gameState, job, cat, approach, stars);
-  if (result.sealed) {
+  if (sealed) {
     playSfx('sparkle', 0.55);
-    addJournalEntry(gameState, `${cat.name} earned a guild seal for ${job.name}.${result.feast ? ' The town is hosting a feast tonight!' : ''}`, 'event');
+    addJournalEntry(gameState, `${cat.name} earned a guild seal for ${job.name}.${feast ? ' The town is hosting a feast tonight!' : ''}`, 'event');
   }
   updateStatusBar();
 
@@ -1614,7 +1608,7 @@ eventBus.on('puzzle-complete', ({ puzzleId, moves, minMoves, stars, jobId, catId
     xp,
     leveled,
     highlights: rewardHighlights,
-    approach, leveledStat, ...result,
+    approach, leveledStat, sealed, encore, feast,
   });
 });
 
@@ -1688,39 +1682,23 @@ eventBus.on('puzzle-quit', ({ jobId, catId }: any = {}) => {
   }
 
   activeApproach = undefined;
-  const cat = readyCats(gameState).find(c => c.id === catId);
-  const job = openOffers(gameState).find(j => j.id === jobId);
-  if (!cat || !job) {
+  const result = resolveJobAttempt(gameState, { kind: 'quit', jobId, catId });
+  if (result.kind !== 'retry' && result.kind !== 'failed') {
     switchScene('TownMapScene');
     return;
   }
-  // Give new players space to learn the controls before their first paycheck.
-  if (gameState.totalJobsCompleted === 0) {
+  const { job, cat } = result;
+  if (result.kind === 'retry') {
     switchScene('TownMapScene');
     showChoiceOverlay(job, gameState.cats.indexOf(cat));
     showToast('Free retry. Try again or switch games.');
     return;
   }
-  workday(gameState).failed.push(job.id);
-  workday(gameState).worked.push(cat.id);
-  if (cat.mood === 'happy') cat.mood = 'content';
-  else if (cat.mood === 'content') cat.mood = 'tired';
-  else cat.mood = 'unhappy';
-
-  // Lose a small amount of fish (wasted time/resources)
-  const penalty = Math.min(gameState.fish, Math.floor(job.baseReward * 0.3));
-  if (gameState.fish >= penalty) {
-    gameState.fish -= penalty;
-  } else {
-    gameState.fish = 0;
-  }
 
   saveGame(gameState);
   updateStatusBar();
 
-  const catName = cat?.name ?? 'A cat';
-  const jobName = job?.name ?? 'the job';
-  showToast(`${catName} failed ${jobName}. Lost ${penalty} fish and can't work again today.`);
+  showToast(`${cat.name} failed ${job.name}. Lost ${result.fishLost} fish and can't work again today.`);
 
   // Route back to town. Replaces the per-scene `if (!isPracticeRun()) emit
   // navigate` pattern that mis-fired in practice mode.
@@ -1760,11 +1738,7 @@ function advanceDay(): { feast?: boolean; foodCost: number; stationedEarned: num
       delete gameState.flags.saintBlessing;
       showToast('Saint\'s Blessing protected the guild from hunger!');
     } else {
-      for (const cat of gameState.cats) {
-        if (cat.mood === 'happy') cat.mood = 'content';
-        else if (cat.mood === 'content') cat.mood = 'tired';
-        else cat.mood = 'unhappy';
-      }
+      for (const cat of gameState.cats) lowerMood(cat);
     }
 
     // If broke two days in a row, an unhappy non-player cat may leave
@@ -1860,9 +1834,7 @@ function advanceDay(): { feast?: boolean; foodCost: number; stationedEarned: num
       const healthyCats = gameState.cats.filter((c) => c.mood !== 'unhappy');
       if (healthyCats.length > 0) {
         const sickCat = healthyCats[Math.floor(Math.random() * healthyCats.length)];
-        if (sickCat.mood === 'happy') sickCat.mood = 'content';
-        else if (sickCat.mood === 'content') sickCat.mood = 'tired';
-        else sickCat.mood = 'unhappy';
+        lowerMood(sickCat);
         showToast(`The plague weighs on ${sickCat.name}. Mood dropped.`);
       }
     }
@@ -1907,9 +1879,7 @@ function advanceDay(): { feast?: boolean; foodCost: number; stationedEarned: num
     const eligibleMood = gameState.cats.filter((c) => !c.isPlayer && c.mood !== 'unhappy');
     if (eligibleMood.length > 0 && winterDay <= 3) {
       const target = eligibleMood[Math.floor(Math.random() * eligibleMood.length)];
-      if (target.mood === 'happy') target.mood = 'content';
-      else if (target.mood === 'content') target.mood = 'tired';
-      else target.mood = 'unhappy';
+      lowerMood(target);
       setTimeout(() => showToast(`The cold wears on ${target.name}.`), 1400);
     }
 
@@ -2038,9 +2008,7 @@ function advanceDay(): { feast?: boolean; foodCost: number; stationedEarned: num
 
         document.getElementById('crisis-ignore')!.addEventListener('click', () => {
           crisis.remove();
-          if (crisisCat.mood === 'happy') crisisCat.mood = 'content';
-          else if (crisisCat.mood === 'content') crisisCat.mood = 'tired';
-          else crisisCat.mood = 'unhappy';
+          lowerMood(crisisCat);
           showToast(`${crisisCat.name} is disappointed you didn't help.`);
           saveGame(gameState!);
         });
