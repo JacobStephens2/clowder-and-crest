@@ -343,14 +343,31 @@ def _is_scratch_dsn(dsn):
 
     The parsed database name is compared exactly - a substring search of
     the whole DSN would let a production DSN through when its password or
-    host happens to contain "test".
+    host happens to contain "test". A query string or fragment also fails
+    closed: libpq lets a query-string "dbname" (or a "service" definition)
+    override the path name and treats "#..." as part of that name, while
+    urlparse keeps both out of the path, so either one could make the
+    destructive test below connect somewhere other than the name checked
+    here.
     """
     from urllib.parse import unquote, urlparse
 
     parsed = urlparse(dsn)
+    # urlparse lower-cases the scheme but libpq accepts only the lower-case
+    # spellings, so check the scheme as written.
+    if dsn.split("://", 1)[0] not in ("postgres", "postgresql"):
+        return False
     if parsed.scheme not in ("postgres", "postgresql"):
         return False
-    dbname = unquote(parsed.path).lstrip("/")
+    if parsed.query or parsed.fragment:
+        return False
+    # The name must follow exactly one slash: libpq keeps any further
+    # slashes in the name instead of stripping them.
+    if not parsed.path.startswith("/") or parsed.path.startswith("//"):
+        return False
+    dbname = unquote(parsed.path[1:])
+    if "/" in dbname:
+        return False
     return dbname == "clowder_scratch" or dbname.endswith(("_test", "_scratch"))
 
 
@@ -360,6 +377,20 @@ class ScratchDsnGuardTests(unittest.TestCase):
             "postgresql://clowder_sync_app:test123@127.0.0.1:5432/clowder_sync",
             "postgresql://u:p@scratch.example.com/clowder_sync",
             "postgresql:///clowder_sync",
+            # libpq lets a query-string dbname override the path name, and
+            # a service name can override it too, so a scratch-looking path
+            # with any query string does not prove the target is scratch.
+            "postgresql:///clowder_scratch?dbname=clowder_sync",
+            "postgresql:///clowder_scratch?dbname=clowder_sync&sslmode=require",
+            "postgresql://u:p@127.0.0.1:5432/clowder_test?dbname=clowder_sync",
+            "postgresql:///clowder_scratch?dbname=",
+            "postgresql:///clowder_scratch?service=production",
+            "postgresql:///clowder_scratch#ignored-by-urlparse-not-by-libpq",
+            # libpq only accepts the lower-case schemes, and keeps a second
+            # leading slash in the database name; urlparse normalises both
+            # away, so do not approve a name libpq would read differently.
+            "POSTGRESQL:///clowder_scratch",
+            "postgresql://u:p@127.0.0.1:5432//clowder_scratch",
             "dbname=clowder_scratch",  # non-URL form: fail closed
             "",
         ):
