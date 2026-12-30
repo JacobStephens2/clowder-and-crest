@@ -43,9 +43,10 @@ ALLOWED_ORIGINS = set(settings.CORS_ORIGINS)
 # --- pre-parse body size limit ---------------------------------------------
 #
 # Pure ASGI middleware, so an oversized auth body is rejected before
-# Starlette buffers it whole and before FastAPI/Pydantic parse it. Only
-# body-carrying methods on the auth prefix are touched; everything else
-# (cloud saves included, which have their own 1 MiB cap) passes through.
+# Starlette buffers it whole and before FastAPI/Pydantic parse it. Every
+# method on the auth prefix is capped (the GET/DELETE auth routes carry no
+# body, so an oversized one there is rejected too); everything else (cloud
+# saves included, which have their own 1 MiB cap) passes through.
 
 
 class AuthBodySizeLimitMiddleware:
@@ -55,10 +56,8 @@ class AuthBodySizeLimitMiddleware:
 
     async def __call__(self, scope, receive, send) -> None:
         path = scope.get("path", "")
-        if (
-            scope["type"] != "http"
-            or scope.get("method") not in ("POST", "PUT", "PATCH")
-            or not (path == "/api/auth" or path.startswith("/api/auth/"))
+        if scope["type"] != "http" or not (
+            path == "/api/auth" or path.startswith("/api/auth/")
         ):
             await self.app(scope, receive, send)
             return
@@ -110,18 +109,19 @@ class AuthBodySizeLimitMiddleware:
 
 # --- models ----------------------------------------------------------------
 
-class RegisterBody(BaseModel):
+class _CredentialsBody(BaseModel):
     email: EmailStr
     password: str = Field(max_length=MAX_PASSWORD_LEN)
     deviceId: str | None = Field(default=None, max_length=MAX_DEVICE_ID_LEN)
     platform: str | None = Field(default=None, max_length=MAX_PLATFORM_LEN)
 
 
-class LoginBody(BaseModel):
-    email: EmailStr
-    password: str = Field(max_length=MAX_PASSWORD_LEN)
-    deviceId: str | None = Field(default=None, max_length=MAX_DEVICE_ID_LEN)
-    platform: str | None = Field(default=None, max_length=MAX_PLATFORM_LEN)
+class RegisterBody(_CredentialsBody):
+    pass
+
+
+class LoginBody(_CredentialsBody):
+    pass
 
 
 class VerifyBody(BaseModel):

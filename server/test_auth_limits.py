@@ -22,6 +22,9 @@ server venv has no httpx, so fastapi.testclient is unavailable).
 
 Run with the server venv:
     cd server && python -m unittest test_auth_limits -v
+The legacy-row migration test additionally runs against real Postgres when
+CLOWDER_TEST_PG_DSN names a scratch/test database (see
+RealPostgresMigrationTests); it is skipped otherwise.
 """
 import asyncio
 import importlib.util
@@ -231,6 +234,17 @@ class BodySizeLimitTests(unittest.TestCase):
         status, _ = request("GET", "/api/auth/me")
         self.assertEqual(status, 401)  # no session; not a size rejection
 
+    def test_oversized_body_on_get_and_delete_auth_routes_is_413(self):
+        # The cap has no method carve-out: auth routes that carry no body
+        # still reject an oversized one instead of buffering it.
+        big = b"x" * 20000
+        for method, path in (("GET", "/api/auth/me"), ("DELETE", "/api/auth/sessions")):
+            with self.subTest(method=method, path=path):
+                status, _ = request(
+                    method, path, big, json_headers(big, chunked=True), chunked=True
+                )
+                self.assertEqual(status, 413)
+
 
 # --- database length checks --------------------------------------------------
 
@@ -311,6 +325,102 @@ class DbLengthCheckTests(unittest.TestCase):
         # Existing databases (table already created) gain the checks too.
         self.assertIn("ADD CONSTRAINT auth_sessions_device_id_len", sql)
         self.assertIn("ADD CONSTRAINT auth_sessions_platform_len", sql)
+        # Overlong legacy rows are truncated before each ALTER, or Postgres
+        # would reject the constraint and init_db would fail at startup.
+        self.assertLess(
+            sql.index("left(device_id, 128)"),
+            sql.index("ADD CONSTRAINT auth_sessions_device_id_len"),
+        )
+        self.assertLess(
+            sql.index("left(platform, 32)"),
+            sql.index("ADD CONSTRAINT auth_sessions_platform_len"),
+        )
+
+
+class RealPostgresMigrationTests(unittest.TestCase):
+    """The legacy-row migration against a real database.
+
+    Skipped unless CLOWDER_TEST_PG_DSN names a scratch/test database
+    (the test drops and recreates its tables there), e.g.:
+        CLOWDER_TEST_PG_DSN=postgresql:///clowder_scratch python -m unittest ...
+    """
+
+    def test_init_db_survives_a_legacy_overlong_row(self):
+        dsn = os.environ.get("CLOWDER_TEST_PG_DSN", "")
+        if "scratch" not in dsn and "test" not in dsn:
+            self.skipTest("set CLOWDER_TEST_PG_DSN to a scratch/test database")
+        import psycopg2
+
+        conn = psycopg2.connect(dsn)
+        conn.autocommit = True
+        cur = conn.cursor()
+        cur.execute("DROP TABLE IF EXISTS auth_sessions, auth_tokens, "
+                    "rate_limit_events, clowder_save_slots, "
+                    "clowder_save_slot_versions, users CASCADE")
+        cur.execute("CREATE EXTENSION IF NOT EXISTS pgcrypto")
+        cur.execute("CREATE EXTENSION IF NOT EXISTS citext")
+        # The pre-cap schema: unlimited device_id/platform text.
+        cur.execute(
+            "CREATE TABLE users (id UUID PRIMARY KEY DEFAULT gen_random_uuid(),"
+            " email CITEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL,"
+            " email_verified_at TIMESTAMPTZ, disabled_at TIMESTAMPTZ,"
+            " created_at TIMESTAMPTZ NOT NULL DEFAULT now(),"
+            " updated_at TIMESTAMPTZ NOT NULL DEFAULT now())"
+        )
+        cur.execute(
+            "CREATE TABLE auth_sessions ("
+            " id UUID PRIMARY KEY DEFAULT gen_random_uuid(),"
+            " user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,"
+            " token_hash TEXT NOT NULL UNIQUE, device_id TEXT, platform TEXT,"
+            " created_at TIMESTAMPTZ NOT NULL DEFAULT now(),"
+            " last_seen_at TIMESTAMPTZ NOT NULL DEFAULT now(),"
+            " idle_expires_at TIMESTAMPTZ NOT NULL DEFAULT now(),"
+            " absolute_expires_at TIMESTAMPTZ NOT NULL DEFAULT now(),"
+            " revoked_at TIMESTAMPTZ)"
+        )
+        cur.execute(
+            "INSERT INTO users (email, password_hash) VALUES ('old@example.com','x')"
+            " RETURNING id"
+        )
+        uid = cur.fetchone()[0]
+        cur.execute(
+            "INSERT INTO auth_sessions (user_id, token_hash, device_id, platform)"
+            " VALUES (%s, 't', %s, %s)",
+            (uid, "d" * 200, "p" * 50),
+        )
+        conn.close()
+
+        spec = importlib.util.spec_from_file_location(
+            "db_real_pg_under_test",
+            os.path.join(os.path.dirname(os.path.abspath(__file__)), "db.py"),
+        )
+        module = importlib.util.module_from_spec(spec)
+        previous = os.environ.get("CLOWDER_SYNC_DB")
+        os.environ["CLOWDER_SYNC_DB"] = dsn
+        try:
+            spec.loader.exec_module(module)
+            module.init_db()  # must not raise on the overlong row
+            module.init_db()  # and stays idempotent
+        finally:
+            if previous is None:
+                os.environ.pop("CLOWDER_SYNC_DB", None)
+            else:
+                os.environ["CLOWDER_SYNC_DB"] = previous
+
+        conn = psycopg2.connect(dsn)
+        cur = conn.cursor()
+        cur.execute("SELECT char_length(device_id), char_length(platform)"
+                    " FROM auth_sessions")
+        self.assertEqual(cur.fetchone(), (128, 32))  # truncated, session kept
+        with self.assertRaises(psycopg2.errors.CheckViolation):
+            cur.execute(
+                "INSERT INTO auth_sessions (user_id, token_hash, device_id,"
+                " idle_expires_at, absolute_expires_at)"
+                " VALUES (%s, 't2', %s, now(), now())",
+                (uid, "d" * 129),
+            )
+        conn.rollback()
+        conn.close()
 
 
 if __name__ == "__main__":

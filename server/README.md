@@ -39,6 +39,7 @@ server/
   security.py           # Argon2id hashing + opaque tokens (from Quadrille, verbatim)
   mailer.py             # transactional email over Resend SMTP (Clowder branding)
   sync_slots.py         # per-slot whole-blob sync with hash concurrency
+  test_auth_limits.py   # auth body/field limit regressions (unittest, no DB needed)
   requirements.txt
 ```
 
@@ -68,3 +69,11 @@ curl -s https://clowderandcrest.com/api/health
 ```
 
 See `deploy/` for the systemd unit and Apache snippets.
+
+## Tests
+
+```bash
+cd server && /mnt/volume_nyc3_01/jacob/clowder-sync-venv/bin/python -m unittest test_auth_limits -v
+# Optional, against a throwaway Postgres (never the production database):
+# CLOWDER_TEST_PG_DSN=postgresql:///clowder_scratch /mnt/volume_nyc3_01/jacob/clowder-sync-venv/bin/python -m unittest test_auth_limits -v
+```

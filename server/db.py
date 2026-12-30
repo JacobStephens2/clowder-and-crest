@@ -86,6 +86,10 @@ def init_db() -> None:
         )
         # Databases whose auth_sessions predates the CHECKs above never
         # re-run the CREATE TABLE, so add the same constraints there.
+        # Rows written through the previously unlimited API can exceed the
+        # caps; device_id/platform are session-list metadata only, so
+        # truncate them in place (keeping the session) before the ALTER,
+        # or Postgres would reject the constraint and startup would fail.
         cur.execute(
             f"""
             DO $$
@@ -95,6 +99,9 @@ def init_db() -> None:
                     WHERE conname = 'auth_sessions_device_id_len'
                       AND conrelid = 'auth_sessions'::regclass
                 ) THEN
+                    UPDATE auth_sessions
+                        SET device_id = left(device_id, {settings.MAX_DEVICE_ID_LEN})
+                        WHERE char_length(device_id) > {settings.MAX_DEVICE_ID_LEN};
                     ALTER TABLE auth_sessions ADD CONSTRAINT auth_sessions_device_id_len
                         CHECK (char_length(device_id) <= {settings.MAX_DEVICE_ID_LEN});
                 END IF;
@@ -103,6 +110,9 @@ def init_db() -> None:
                     WHERE conname = 'auth_sessions_platform_len'
                       AND conrelid = 'auth_sessions'::regclass
                 ) THEN
+                    UPDATE auth_sessions
+                        SET platform = left(platform, {settings.MAX_PLATFORM_LEN})
+                        WHERE char_length(platform) > {settings.MAX_PLATFORM_LEN};
                     ALTER TABLE auth_sessions ADD CONSTRAINT auth_sessions_platform_len
                         CHECK (char_length(platform) <= {settings.MAX_PLATFORM_LEN});
                 END IF;
