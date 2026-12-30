@@ -25,6 +25,20 @@ class Settings:
     COOKIE_NAME: str = "__Host-clowder_session"
     MIN_PASSWORD_LEN: int = 8
 
+    # Abuse caps on auth inputs. Real clients send a 36-char UUID device
+    # id, platform "web"/"native", and 43-char tokens (token_urlsafe(32)),
+    # so these give generous headroom while bounding Argon2 inputs and
+    # session rows. They are a fixed protocol contract, not env-tunable:
+    # db.py mirrors the device/platform caps as CHECK constraints, which
+    # cannot float with the environment. MAX_AUTH_BODY_BYTES sits above
+    # the largest body the field caps admit (a few KB even with JSON
+    # unicode escaping) and is enforced before parsing (see auth.py).
+    MAX_PASSWORD_LEN: int = 128
+    MAX_DEVICE_ID_LEN: int = 128
+    MAX_PLATFORM_LEN: int = 32
+    MAX_AUTH_TOKEN_LEN: int = 128
+    MAX_AUTH_BODY_BYTES: int = 8192
+
     # Optional kill-switch: if a future abuse/deliverability problem appears,
     # set CLOWDER_REQUIRE_VERIFIED=1 to gate sync behind email verification
     # without a code change. Default OFF — sync works immediately on signup
