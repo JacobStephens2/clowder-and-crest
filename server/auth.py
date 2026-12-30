@@ -16,7 +16,8 @@ Clowder differences from Quadrille:
 import re
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, Field
+from starlette.responses import JSONResponse
 
 from db import db_cursor
 from mailer import send_password_reset_email, send_verification_email
@@ -28,30 +29,103 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 COOKIE_NAME = settings.COOKIE_NAME
 COOKIE_MAX_AGE = 60 * 60 * 24 * 180  # 180 days (absolute session lifetime)
 MIN_PASSWORD_LEN = settings.MIN_PASSWORD_LEN
+MAX_PASSWORD_LEN = settings.MAX_PASSWORD_LEN
+MAX_DEVICE_ID_LEN = settings.MAX_DEVICE_ID_LEN
+MAX_PLATFORM_LEN = settings.MAX_PLATFORM_LEN
+MAX_AUTH_TOKEN_LEN = settings.MAX_AUTH_TOKEN_LEN
+MAX_AUTH_BODY_BYTES = settings.MAX_AUTH_BODY_BYTES
 # Origins permitted to drive cookie-authenticated mutating requests. Native
 # clients authenticate with Bearer (exempt from this check), so this only needs
 # the web origins. Reuse the CORS allowlist so there's one source of truth.
 ALLOWED_ORIGINS = set(settings.CORS_ORIGINS)
 
 
+# --- pre-parse body size limit ---------------------------------------------
+#
+# Pure ASGI middleware, so an oversized auth body is rejected before
+# Starlette buffers it whole and before FastAPI/Pydantic parse it. Every
+# method on the auth prefix is capped, so an oversized body is rejected
+# even on a method whose routes carry no body; everything else (cloud
+# saves included, which have their own 1 MiB cap) passes through.
+
+
+class AuthBodySizeLimitMiddleware:
+    def __init__(self, app, max_bytes: int = MAX_AUTH_BODY_BYTES) -> None:
+        self.app = app
+        self.max_bytes = max_bytes
+
+    async def __call__(self, scope, receive, send) -> None:
+        path = scope.get("path", "")
+        if scope["type"] != "http" or not (
+            path == "/api/auth" or path.startswith("/api/auth/")
+        ):
+            await self.app(scope, receive, send)
+            return
+
+        # Fast path: a truthful Content-Length already over the cap.
+        headers = dict(scope.get("headers") or [])
+        raw_length = headers.get(b"content-length")
+        if raw_length is not None:
+            try:
+                if int(raw_length) > self.max_bytes:
+                    await self._too_large(scope, receive, send)
+                    return
+            except ValueError:
+                pass  # malformed: fall through to counting the real bytes
+
+        # Buffer up to the cap (chunked bodies have no Content-Length to
+        # trust), rejecting as soon as the count passes it.
+        body = b""
+        while True:
+            message = await receive()
+            if message["type"] == "http.disconnect":
+                return
+            if message["type"] != "http.request":
+                continue
+            body += message.get("body", b"")
+            if len(body) > self.max_bytes:
+                await self._too_large(scope, receive, send)
+                return
+            if not message.get("more_body", False):
+                break
+
+        replayed = False
+
+        async def replay_receive():
+            nonlocal replayed
+            if replayed:
+                return {"type": "http.disconnect"}
+            replayed = True
+            return {"type": "http.request", "body": body, "more_body": False}
+
+        await self.app(scope, replay_receive, send)
+
+    async def _too_large(self, scope, receive, send) -> None:
+        response = JSONResponse(
+            {"detail": "Request body too large"}, status_code=413
+        )
+        await response(scope, receive, send)
+
+
 # --- models ----------------------------------------------------------------
 
-class RegisterBody(BaseModel):
+class _CredentialsBody(BaseModel):
     email: EmailStr
-    password: str
-    deviceId: str | None = None
-    platform: str | None = None
+    password: str = Field(max_length=MAX_PASSWORD_LEN)
+    deviceId: str | None = Field(default=None, max_length=MAX_DEVICE_ID_LEN)
+    platform: str | None = Field(default=None, max_length=MAX_PLATFORM_LEN)
 
 
-class LoginBody(BaseModel):
-    email: EmailStr
-    password: str
-    deviceId: str | None = None
-    platform: str | None = None
+class RegisterBody(_CredentialsBody):
+    pass
+
+
+class LoginBody(_CredentialsBody):
+    pass
 
 
 class VerifyBody(BaseModel):
-    token: str
+    token: str = Field(max_length=MAX_AUTH_TOKEN_LEN)
 
 
 class ForgotBody(BaseModel):
@@ -59,8 +133,8 @@ class ForgotBody(BaseModel):
 
 
 class ResetBody(BaseModel):
-    token: str
-    password: str
+    token: str = Field(max_length=MAX_AUTH_TOKEN_LEN)
+    password: str = Field(max_length=MAX_PASSWORD_LEN)
 
 
 # --- helpers ---------------------------------------------------------------

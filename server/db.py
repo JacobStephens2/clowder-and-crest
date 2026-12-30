@@ -1,8 +1,9 @@
 """Shared Postgres connection pool + idempotent schema bootstrap.
 
 Adapted from the Quadrille sync service's db.py. The accounts/sessions/tokens
-tables are kept byte-identical to Quadrille so auth.py ports with only branding
-edits; the Quadrille row-level sync tables (user_sync_state) and all Web Push
+tables follow Quadrille so auth.py ports with only branding edits (Clowder
+adds length CHECKs on auth_sessions.device_id/platform); the Quadrille
+row-level sync tables (user_sync_state) and all Web Push
 tables are dropped, and two Clowder-specific save tables are added:
 
   clowder_save_slots          — one authoritative cloud blob per (user, slot)
@@ -16,6 +17,8 @@ from contextlib import contextmanager
 import psycopg2
 import psycopg2.extras
 from psycopg2.pool import SimpleConnectionPool
+
+from settings import settings
 
 DB_URL = os.environ["CLOWDER_SYNC_DB"]
 
@@ -60,20 +63,60 @@ def init_db() -> None:
             )
             """
         )
+        # The device_id/platform CHECKs mirror the auth models' max_length
+        # caps, so a session row stays bounded even if a future writer
+        # bypasses the API models.
         cur.execute(
-            """
+            f"""
             CREATE TABLE IF NOT EXISTS auth_sessions (
                 id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
                 user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
                 token_hash TEXT NOT NULL UNIQUE,
-                device_id TEXT,
-                platform TEXT,
+                device_id TEXT CONSTRAINT auth_sessions_device_id_len
+                    CHECK (char_length(device_id) <= {settings.MAX_DEVICE_ID_LEN}),
+                platform TEXT CONSTRAINT auth_sessions_platform_len
+                    CHECK (char_length(platform) <= {settings.MAX_PLATFORM_LEN}),
                 created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
                 last_seen_at TIMESTAMPTZ NOT NULL DEFAULT now(),
                 idle_expires_at TIMESTAMPTZ NOT NULL,
                 absolute_expires_at TIMESTAMPTZ NOT NULL,
                 revoked_at TIMESTAMPTZ
             )
+            """
+        )
+        # Databases whose auth_sessions predates the CHECKs above never
+        # re-run the CREATE TABLE, so add the same constraints there.
+        # Rows written through the previously unlimited API can exceed the
+        # caps; device_id/platform are session-list metadata only, so
+        # truncate them in place (keeping the session) before the ALTER,
+        # or Postgres would reject the constraint and startup would fail.
+        cur.execute(
+            f"""
+            DO $$
+            BEGIN
+                IF NOT EXISTS (
+                    SELECT 1 FROM pg_constraint
+                    WHERE conname = 'auth_sessions_device_id_len'
+                      AND conrelid = 'auth_sessions'::regclass
+                ) THEN
+                    UPDATE auth_sessions
+                        SET device_id = left(device_id, {settings.MAX_DEVICE_ID_LEN})
+                        WHERE char_length(device_id) > {settings.MAX_DEVICE_ID_LEN};
+                    ALTER TABLE auth_sessions ADD CONSTRAINT auth_sessions_device_id_len
+                        CHECK (char_length(device_id) <= {settings.MAX_DEVICE_ID_LEN});
+                END IF;
+                IF NOT EXISTS (
+                    SELECT 1 FROM pg_constraint
+                    WHERE conname = 'auth_sessions_platform_len'
+                      AND conrelid = 'auth_sessions'::regclass
+                ) THEN
+                    UPDATE auth_sessions
+                        SET platform = left(platform, {settings.MAX_PLATFORM_LEN})
+                        WHERE char_length(platform) > {settings.MAX_PLATFORM_LEN};
+                    ALTER TABLE auth_sessions ADD CONSTRAINT auth_sessions_platform_len
+                        CHECK (char_length(platform) <= {settings.MAX_PLATFORM_LEN});
+                END IF;
+            END $$;
             """
         )
         cur.execute(
