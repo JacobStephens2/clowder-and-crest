@@ -234,9 +234,10 @@ class BodySizeLimitTests(unittest.TestCase):
         status, _ = request("GET", "/api/auth/me")
         self.assertEqual(status, 401)  # no session; not a size rejection
 
-    def test_oversized_body_on_get_and_delete_auth_routes_is_413(self):
-        # The cap has no method carve-out: auth routes that carry no body
-        # still reject an oversized one instead of buffering it.
+    def test_oversized_body_on_non_post_auth_methods_is_413(self):
+        # The cap has no method carve-out and runs before routing: a GET
+        # route that carries no body, and even DELETE (which has no auth
+        # route at all), reject an oversized body instead of buffering it.
         big = b"x" * 20000
         for method, path in (("GET", "/api/auth/me"), ("DELETE", "/api/auth/sessions")):
             with self.subTest(method=method, path=path):
@@ -337,6 +338,44 @@ class DbLengthCheckTests(unittest.TestCase):
         )
 
 
+def _is_scratch_dsn(dsn):
+    """True only when the DSN's database name is a throwaway one.
+
+    The parsed database name is compared exactly - a substring search of
+    the whole DSN would let a production DSN through when its password or
+    host happens to contain "test".
+    """
+    from urllib.parse import unquote, urlparse
+
+    parsed = urlparse(dsn)
+    if parsed.scheme not in ("postgres", "postgresql"):
+        return False
+    dbname = unquote(parsed.path).lstrip("/")
+    return dbname == "clowder_scratch" or dbname.endswith(("_test", "_scratch"))
+
+
+class ScratchDsnGuardTests(unittest.TestCase):
+    def test_production_shaped_dsns_are_refused(self):
+        for dsn in (
+            "postgresql://clowder_sync_app:test123@127.0.0.1:5432/clowder_sync",
+            "postgresql://u:p@scratch.example.com/clowder_sync",
+            "postgresql:///clowder_sync",
+            "dbname=clowder_scratch",  # non-URL form: fail closed
+            "",
+        ):
+            with self.subTest(dsn=dsn):
+                self.assertFalse(_is_scratch_dsn(dsn))
+
+    def test_scratch_database_names_are_allowed(self):
+        for dsn in (
+            "postgresql:///clowder_scratch",
+            "postgresql://u:p@127.0.0.1:5432/clowder_sync_test",
+            "postgresql:///anything_scratch",
+        ):
+            with self.subTest(dsn=dsn):
+                self.assertTrue(_is_scratch_dsn(dsn))
+
+
 class RealPostgresMigrationTests(unittest.TestCase):
     """The legacy-row migration against a real database.
 
@@ -347,7 +386,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
 
     def test_init_db_survives_a_legacy_overlong_row(self):
         dsn = os.environ.get("CLOWDER_TEST_PG_DSN", "")
-        if "scratch" not in dsn and "test" not in dsn:
+        if not _is_scratch_dsn(dsn):
             self.skipTest("set CLOWDER_TEST_PG_DSN to a scratch/test database")
         import psycopg2
 

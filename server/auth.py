@@ -44,8 +44,8 @@ ALLOWED_ORIGINS = set(settings.CORS_ORIGINS)
 #
 # Pure ASGI middleware, so an oversized auth body is rejected before
 # Starlette buffers it whole and before FastAPI/Pydantic parse it. Every
-# method on the auth prefix is capped (the GET/DELETE auth routes carry no
-# body, so an oversized one there is rejected too); everything else (cloud
+# method on the auth prefix is capped, so an oversized body is rejected
+# even on a method whose routes carry no body; everything else (cloud
 # saves included, which have their own 1 MiB cap) passes through.
 
 
