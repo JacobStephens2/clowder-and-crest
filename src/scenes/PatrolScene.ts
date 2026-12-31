@@ -6,6 +6,10 @@ import { getJob } from '../systems/JobBoard';
 import { playSfx } from '../systems/SfxManager';
 import { haptic } from '../systems/NativeFeatures';
 import { showMinigameTutorial, showTutorialOverlay } from '../ui/sceneHelpers';
+import type { Stage } from '../world3d/engine';
+import { mountStage } from '../world3d/mount';
+import { patrolStage } from '../world3d/stages/patrol';
+import { storyMood } from '../world3d/storyMood';
 
 const LANTERN_RADIUS = 18;
 
@@ -79,6 +83,8 @@ export class PatrolScene extends Phaser.Scene {
   private relightCooldownUntil = 0;
   /** Spawn cadence for prowlers — accelerates with the threat curve. */
   private nextProwlerAt = 0;
+  /** The 3D square behind the game, or null for the flat look. */
+  private stage: Stage | null = null;
 
   constructor() { super({ key: 'PatrolScene' }); }
 
@@ -124,6 +130,23 @@ export class PatrolScene extends Phaser.Scene {
     this.cameras.main.setZoom(DPR);
     this.cameras.main.centerOn(GAME_WIDTH / 2, GAME_HEIGHT / 2);
 
+    // The ring of lanterns: the stage needs the same spots as the game.
+    const count = this.difficulty === 'hard' ? 9 : this.difficulty === 'medium' ? 7 : 5;
+    const cx = GAME_WIDTH / 2;
+    const cy = 350;
+    const ringRadius = 130;
+    this.stage = mountStage(this, () => {
+      const save = getGameState();
+      return patrolStage({
+        spots: Array.from({ length: count }, (_, i) => {
+          const angle = (i / count) * Math.PI * 2 - Math.PI / 2;
+          return { x: cx + Math.cos(angle) * ringRadius, y: cy + Math.sin(angle) * ringRadius };
+        }),
+        lanterns: () => this.lanterns,
+        mood: save ? storyMood(save, 'Night') : undefined,
+      });
+    });
+
     // Tutorial body — extracted to a const so the in-scene "?" help
     // button can re-show the same content. Bumped to v2 when prowlers
     // and the relight cooldown were added; returning players see the
@@ -166,14 +189,14 @@ export class PatrolScene extends Phaser.Scene {
     }).setOrigin(0.5);
 
     this.livesText = this.add.text(20, 55, `Lives: ${this.lives}`, {
-      fontFamily: 'Georgia, serif', fontSize: '12px', color: '#cc6666',
+      fontFamily: 'Georgia, serif', fontSize: '12px', color: this.stage ? '#ffa090' : '#cc6666',
     });
 
     // Threat-level indicator on the HUD — shows the player the escalation
     // curve directly so they can see "the night getting worse" without
     // surprise. Mini Metro-style: predictable but uncontrollable.
     this.threatText = this.add.text(GAME_WIDTH - 20, 55, 'Threat 1.0x', {
-      fontFamily: 'Georgia, serif', fontSize: '12px', color: '#aa44aa',
+      fontFamily: 'Georgia, serif', fontSize: '12px', color: this.stage ? '#e8b0ff' : '#aa44aa',
     }).setOrigin(1, 0);
 
     // Quit — moved below the threat indicator so it doesn't overlap
@@ -184,10 +207,6 @@ export class PatrolScene extends Phaser.Scene {
     });
 
     // Create lanterns in a ring
-    const count = this.difficulty === 'hard' ? 9 : this.difficulty === 'medium' ? 7 : 5;
-    const cx = GAME_WIDTH / 2;
-    const cy = 350;
-    const ringRadius = 130;
     const trapChance = this.difficulty === 'hard' ? 0.2 : this.difficulty === 'medium' ? 0.1 : 0;
 
     for (let i = 0; i < count; i++) {
@@ -214,8 +233,10 @@ export class PatrolScene extends Phaser.Scene {
       } else {
         flame = this.add.circle(lx, ly, LANTERN_RADIUS, isTrap ? 0xcc4444 : 0xdda055, 1);
         // Post
-        this.add.rectangle(lx, ly + LANTERN_RADIUS + 8, 4, 16, 0x6b5b3e);
+        if (!this.stage) this.add.rectangle(lx, ly + LANTERN_RADIUS + 8, 4, 16, 0x6b5b3e);
       }
+      // The 3D lamp posts show the same brightness, so the flat ones step aside.
+      if (this.stage) { glow.setVisible(false); flame.setVisible(false); }
 
       const zone = this.add.zone(lx, ly, LANTERN_RADIUS * 3, LANTERN_RADIUS * 3);
       zone.setInteractive({ useHandCursor: true });
@@ -430,6 +451,10 @@ export class PatrolScene extends Phaser.Scene {
     // Visual differs by type — tough prowlers are larger/red,
     // swipe prowlers have a "~" indicator.
     const prowlerColor = type === 'tough' ? 0xcc4444 : type === 'swipe' ? 0x44aa66 : 0xaa44aa;
+    // Dark figures on a dark square: a cold glow keeps them easy to spot.
+    if (this.stage) {
+      for (const [radius, strength] of [[24, 0.14], [19, 0.2], [14, 0.28]]) container.add(this.add.circle(0, 0, radius, type === 'normal' ? 0xc070ff : prowlerColor, strength));
+    }
     if (this.textures.exists('prowler_sprite')) {
       const spr = this.add.sprite(0, 0, 'prowler_sprite');
       spr.texture.setFilter(Phaser.Textures.FilterMode.NEAREST);

@@ -6,6 +6,9 @@ import { getJob } from '../systems/JobBoard';
 import { playSfx } from '../systems/SfxManager';
 import { haptic } from '../systems/NativeFeatures';
 import { showMinigameTutorial } from '../ui/sceneHelpers';
+import { mountStage } from '../world3d/mount';
+import { ritualStage } from '../world3d/stages/ritual';
+import { storyMood } from '../world3d/storyMood';
 
 const CANDLE_COLORS = [0xcc4444, 0x44aa44, 0x4488cc, 0xddaa33, 0xaa44cc, 0xcc8844];
 
@@ -171,6 +174,23 @@ export class RitualScene extends Phaser.Scene {
     this.cameras.main.setZoom(DPR);
     this.cameras.main.centerOn(GAME_WIDTH / 2, GAME_HEIGHT / 2);
 
+    // Candles stand in an arc behind the altar. The stage needs the same spots.
+    const altarY = 320;
+    const arcCx = GAME_WIDTH / 2;
+    const arcCy = altarY;
+    const arcR = 100;
+    const stage = mountStage(this, () => {
+      const save = getGameState();
+      return ritualStage({
+        candles: Array.from({ length: this.candleCount }, (_, i) => {
+          const angle = Math.PI + (i / (this.candleCount - 1)) * Math.PI;
+          return { x: arcCx + Math.cos(angle) * arcR, y: arcCy + Math.sin(angle) * arcR * 0.5, color: CANDLE_COLORS[i % CANDLE_COLORS.length] };
+        }),
+        sounding: i => this.candles[i]?.glow.alpha ?? 0,
+        mood: save ? storyMood(save, 'Night') : undefined,
+      });
+    });
+
     // Tutorial bumped to v2 — distinct candle tones, speed escalation,
     // and adaptive replay are new mechanics returning players should know.
     if (showMinigameTutorial(this, 'clowder_ritual_tutorial_v2', 'Sacred Ritual',
@@ -195,7 +215,7 @@ export class RitualScene extends Phaser.Scene {
     this.add.rectangle(GAME_WIDTH / 2 - 100, 72, 0, 6, 0x4a8a4a).setOrigin(0, 0.5).setName('progressFill');
 
     this.livesText = this.add.text(20, 55, `Lives: ${this.lives}`, {
-      fontFamily: 'Georgia, serif', fontSize: '12px', color: '#cc6666',
+      fontFamily: 'Georgia, serif', fontSize: '12px', color: stage ? '#ffa090' : '#cc6666',
     });
 
     this.add.text(GAME_WIDTH - 30, 55, 'Quit', {
@@ -205,8 +225,9 @@ export class RitualScene extends Phaser.Scene {
     });
 
     // Altar background — use pixel art altar sprite when available.
-    const altarY = 320;
-    if (this.textures.exists('altar_sprite')) {
+    if (stage) {
+      // The 3D altar is already there.
+    } else if (this.textures.exists('altar_sprite')) {
       const altarSpr = this.add.sprite(GAME_WIDTH / 2, altarY + 60, 'altar_sprite');
       altarSpr.texture.setFilter(Phaser.Textures.FilterMode.NEAREST);
       altarSpr.setDisplaySize(300, 40);
@@ -215,9 +236,6 @@ export class RitualScene extends Phaser.Scene {
     }
 
     // Create candles in an arc
-    const arcCx = GAME_WIDTH / 2;
-    const arcCy = altarY;
-    const arcR = 100;
     for (let i = 0; i < this.candleCount; i++) {
       const angle = Math.PI + (i / (this.candleCount - 1)) * Math.PI;
       const cx = arcCx + Math.cos(angle) * arcR;
@@ -225,7 +243,9 @@ export class RitualScene extends Phaser.Scene {
       const color = CANDLE_COLORS[i % CANDLE_COLORS.length];
 
       // Candle body — use pixel art candle sprite when available.
-      if (this.textures.exists('candle_sprite')) {
+      if (stage) {
+        // The 3D candlestick carries its flame at exactly this spot.
+      } else if (this.textures.exists('candle_sprite')) {
         const candleSpr = this.add.sprite(cx, cy + 6, 'candle_sprite');
         candleSpr.texture.setFilter(Phaser.Textures.FilterMode.NEAREST);
         candleSpr.setScale(0.7);
@@ -246,6 +266,8 @@ export class RitualScene extends Phaser.Scene {
       // 0 × 1 = 0.
       const glow = this.add.circle(cx, cy, 14, color, 1).setAlpha(0);
       const flame = this.add.circle(cx, cy, 6, color, 1).setAlpha(0);
+      // In 3D the candle itself flares, so the flat disc becomes a ring round it.
+      if (stage) glow.setFillStyle(color, 0.25).setStrokeStyle(2.5, Phaser.Display.Color.ValueToColor(color).lighten(45).color, 1);
 
       const zone = this.add.zone(cx, cy, 50, 60);
       zone.setInteractive({ useHandCursor: true });

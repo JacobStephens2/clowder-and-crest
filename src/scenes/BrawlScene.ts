@@ -6,6 +6,10 @@ import { getJob } from '../systems/JobBoard';
 import { playSfx } from '../systems/SfxManager';
 import { haptic } from '../systems/NativeFeatures';
 import { createDpad, showMinigameTutorial, showSceneOutcomeBanner } from '../ui/sceneHelpers';
+import type { Stage } from '../world3d/engine';
+import { mountStage } from '../world3d/mount';
+import { brawlStage } from '../world3d/stages/brawl';
+import { storyMood } from '../world3d/storyMood';
 
 // ── Arena layout ──
 const ARENA_LEFT = 20;
@@ -112,6 +116,8 @@ export class BrawlScene extends Phaser.Scene {
   private joyConfig: { x: number; y: number; canvasCX: number; canvasCY: number; radius: number; knob: Phaser.GameObjects.Arc; pointerId: number } | null = null;
   private atkBtnBounds: { x: number; y: number; size: number } | null = null;
   private powerupTimer = 0;
+  /** The 3D cellar behind the fight, or null for the flat look. */
+  private stage: Stage | null = null;
 
   constructor() {
     super({ key: 'BrawlScene' });
@@ -162,6 +168,24 @@ export class BrawlScene extends Phaser.Scene {
     // Enable multi-touch (joystick + attack simultaneously)
     this.input.addPointer(1);
 
+    const job = getJob(this.jobId);
+    this.obstacles = [];
+    this.stage = mountStage(this, () => {
+      const save = getGameState();
+      return brawlStage({
+        arena: { left: ARENA_LEFT, top: ARENA_TOP, right: ARENA_RIGHT, bottom: ARENA_BOTTOM },
+        skin: job?.puzzleSkin,
+        mood: save ? storyMood(save, 'Night') : undefined,
+        view: {
+          obstacles: () => this.obstacles,
+          fighters: visit => {
+            visit(this.catX, this.catY + 11, 14);
+            for (const rat of this.rats) visit(rat.x, rat.y + (rat.type === 'boss' ? 16 : 6), rat.type === 'boss' ? 20 : 10);
+          },
+        },
+      });
+    });
+
     // Tutorial — bumped to v2 when telegraphs + skirmishers were added so
     // returning players see the new rules.
     if (showMinigameTutorial(this, 'clowder_brawl_tutorial_v2', 'Fight!',
@@ -176,7 +200,6 @@ export class BrawlScene extends Phaser.Scene {
     }
 
     // Job name
-    const job = getJob(this.jobId);
     this.add.text(GAME_WIDTH / 2, 30, (`${job?.name ?? 'Rat Fight'} (${this.difficulty})`), {
       fontFamily: 'Georgia, serif', fontSize: '16px', color: '#c4956a',
     }).setOrigin(0.5);
@@ -186,7 +209,7 @@ export class BrawlScene extends Phaser.Scene {
       fontFamily: 'Georgia, serif', fontSize: '12px', color: '#8b7355',
     });
     this.killText = this.add.text(GAME_WIDTH - 20, 55, 'Rats: 0', {
-      fontFamily: 'Georgia, serif', fontSize: '12px', color: '#4a8a4a',
+      fontFamily: 'Georgia, serif', fontSize: '12px', color: this.stage ? '#a8e8a0' : '#4a8a4a',
     }).setOrigin(1, 0);
 
     // HP bar
@@ -210,6 +233,9 @@ export class BrawlScene extends Phaser.Scene {
       );
     }
 
+    // The 3D floor replaces this drawing; it is made anyway but not shown.
+    if (this.stage) arenaGfx.setVisible(false);
+
     // Terrain obstacles (barrels/crates) — 2-4 obstacles depending on difficulty
     this.obstacles = [];
     const obstacleCount = this.difficulty === 'hard' ? 4 : this.difficulty === 'medium' ? 3 : 2;
@@ -221,6 +247,7 @@ export class BrawlScene extends Phaser.Scene {
       const or = 14;
       this.obstacles.push({ x: ox, y: oy, r: or });
 
+      if (this.stage) continue; // the stage stands a 3D barrel on this spot
       // Draw barrel — sprite if available, else procedural
       if (this.textures.exists('barrel_sprite')) {
         const barrelSprite = this.add.sprite(ox, oy, 'barrel_sprite');
@@ -247,6 +274,7 @@ export class BrawlScene extends Phaser.Scene {
       this.catSprite = this.add.sprite(this.catX, this.catY, idleKey);
       (this.catSprite as Phaser.GameObjects.Sprite).setScale(0.9);
       (this.catSprite as Phaser.GameObjects.Sprite).texture.setFilter(Phaser.Textures.FilterMode.NEAREST);
+      this.rim(this.catSprite as Phaser.GameObjects.Sprite, 0xffe070);
     } else {
       this.catSprite = this.add.circle(this.catX, this.catY, CAT_SIZE, 0xc4956a);
     }
@@ -748,13 +776,14 @@ export class BrawlScene extends Phaser.Scene {
     this.attackGfx.clear();
     const slashStart = this.catFacing - this.attackArc / 2;
     const slashEnd = this.catFacing + this.attackArc / 2;
-    this.attackGfx.fillStyle(0xdda055, 0.25);
+    // The 3D floor is lighter than the flat one, so the swipe is drawn brighter there.
+    this.attackGfx.fillStyle(this.stage ? 0xffd080 : 0xdda055, this.stage ? 0.3 : 0.25);
     this.attackGfx.beginPath();
     this.attackGfx.moveTo(this.catX, this.catY);
     this.attackGfx.arc(this.catX, this.catY, this.attackRange, slashStart, slashEnd, false);
     this.attackGfx.closePath();
     this.attackGfx.fillPath();
-    this.attackGfx.lineStyle(2, 0xdda055, 0.7);
+    this.attackGfx.lineStyle(this.stage ? 3 : 2, this.stage ? 0xfff0c0 : 0xdda055, this.stage ? 1 : 0.7);
     this.attackGfx.beginPath();
     this.attackGfx.arc(this.catX, this.catY, this.attackRange, slashStart, slashEnd, false);
     this.attackGfx.strokePath();
@@ -765,7 +794,7 @@ export class BrawlScene extends Phaser.Scene {
       const innerR = this.attackRange * 0.4 + offset;
       const outerR = this.attackRange * 0.9 + offset;
       const angle = this.catFacing + (i - 1) * 0.12;
-      this.attackGfx.lineStyle(2, 0xeecc88, 0.6);
+      this.attackGfx.lineStyle(2, this.stage ? 0xffffff : 0xeecc88, this.stage ? 0.9 : 0.6);
       this.attackGfx.beginPath();
       this.attackGfx.moveTo(
         this.catX + Math.cos(angle) * innerR,
@@ -951,6 +980,13 @@ export class BrawlScene extends Phaser.Scene {
     }
   }
 
+  /** Coloured edge that lifts a fighter off the 3D floor. Never white: white means "about to strike". */
+  private rim(sprite: Phaser.GameObjects.Sprite, color: number): void {
+    if (!this.stage || !sprite.preFX) return;
+    sprite.preFX.setPadding(4);
+    sprite.preFX.addGlow(color, 2, 0);
+  }
+
   /** Spawn a single rat of the given type at a random arena edge. */
   private spawnRat(type: RatType, hp: number, speed: number): void {
     const edge = Math.floor(Math.random() * 4);
@@ -973,6 +1009,7 @@ export class BrawlScene extends Phaser.Scene {
       spr.texture.setFilter(Phaser.Textures.FilterMode.NEAREST);
       spr.setScale(0.7);
       spr.setTint(0x8888cc);
+      this.rim(spr, 0x9ab0ff);
       container.add(spr);
       const label = this.add.text(0, -14, '\u{1F3AF}', { fontSize: '8px' }).setOrigin(0.5);
       container.add(label);
@@ -980,12 +1017,14 @@ export class BrawlScene extends Phaser.Scene {
       const spr = this.add.sprite(0, 0, skirmisherKey);
       spr.texture.setFilter(Phaser.Textures.FilterMode.NEAREST);
       spr.setScale(0.8);
+      this.rim(spr, 0xff6a50);
       container.add(spr);
     } else if (this.textures.exists('rat')) {
       const ratSprite = this.add.sprite(0, 0, 'rat');
       ratSprite.texture.setFilter(Phaser.Textures.FilterMode.NEAREST);
       ratSprite.setScale(type === 'skirmisher' ? 0.7 : 0.8);
       if (type === 'skirmisher') ratSprite.setTint(0xff8888);
+      this.rim(ratSprite, type === 'skirmisher' ? 0xff6a50 : 0xffa860);
       container.add(ratSprite);
     } else {
       const bodyColor = type === 'skirmisher' ? 0xb04a4a : 0x8a5a4a;
@@ -1033,6 +1072,7 @@ export class BrawlScene extends Phaser.Scene {
       const bossSprite = this.add.sprite(0, 0, 'rat_boss');
       bossSprite.texture.setFilter(Phaser.Textures.FilterMode.NEAREST);
       bossSprite.setScale(1.0);
+      this.rim(bossSprite, 0xffa860);
       bossContainer.add(bossSprite);
     } else if (this.textures.exists('rat')) {
       const bossSprite = this.add.sprite(0, 0, 'rat');
