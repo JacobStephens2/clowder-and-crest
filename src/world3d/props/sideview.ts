@@ -176,7 +176,7 @@ export function farHouse(kit: Kit, x: number, y: number, z: number, w = kit.rang
     kit.gable(turned ? d : w, turned ? w : d, kit.range(2, 3), h, kit.shade(kit.pick(PALETTE.roof)), wall, .35);
     kit.box('stone', '#7a6472', .55, 2.4, .55, w * .22, h + .8, -.3);
   });
-  for (let f = 0; f < floors; f++) for (let i = -1; i <= 1; i += 2) if (kit.rand() < .8) kit.window(.62, .85, x + i * w * .24, y + 1.2 + f * 1.6, z + (turned ? w / 2 : d / 2) + .06);
+  for (let f = 0; f < floors; f++) for (let i = -1; i <= 1; i += 2) if (kit.rand() < .8) kit.window(.62, .85, x + i * w * .24, y + 1.2 + f * 1.6, z + (turned ? w / 2 : d / 2) + .06, 0, kit.range(.3, 1.9));
   kit.box('flat', PALETTE.timber, w + .06, .16, .1, x, y + 2.5, z + d / 2 + .04);
 }
 

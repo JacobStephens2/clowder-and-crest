@@ -6,6 +6,10 @@ import { getJob } from '../systems/JobBoard';
 import { playSfx } from '../systems/SfxManager';
 import { haptic } from '../systems/NativeFeatures';
 import { showMinigameTutorial, attachStandardCleanup } from '../ui/sceneHelpers';
+import { mountStage } from '../world3d/mount';
+import { storyMood } from '../world3d/storyMood';
+import { driveStage } from '../world3d/props/sideview';
+import { roofScoutStage, type Ledge } from '../world3d/stages/roofscout';
 
 // ──────────────────────────────────────────────────────────────────────
 // RoofScoutScene — vertical climbing platformer
@@ -387,6 +391,10 @@ export class RoofScoutScene extends Phaser.Scene {
   private wallFallCap = WALL_FALL_CAP;
   private fallForgiveness = GAME_HEIGHT * 0.6;
 
+  /** Rings of light behind fish and rats when the lit miniature is on. */
+  private halos: { of: Phaser.GameObjects.Sprite; ring: Phaser.GameObjects.Arc }[] = [];
+  private watchpointText?: Phaser.GameObjects.Text;
+
   // HUD
   private heightText!: Phaser.GameObjects.Text;
   private fishText!: Phaser.GameObjects.Text;
@@ -492,7 +500,7 @@ export class RoofScoutScene extends Phaser.Scene {
     // Parallax stone-wall background — slower scroll factor than the
     // platforms so depth reads in the climbing motion. A simple tinted
     // tileSprite sits at viewport-fixed Y but Y-scrolls at 0.3.
-    this.add.rectangle(pinX(GAME_WIDTH / 2), pinY(GAME_HEIGHT / 2), GAME_WIDTH, GAME_HEIGHT, 0x1a161e)
+    const bgFill = this.add.rectangle(pinX(GAME_WIDTH / 2), pinY(GAME_HEIGHT / 2), GAME_WIDTH, GAME_HEIGHT, 0x1a161e)
       .setScrollFactor(0);
     // Brick stripes — pure decoration, drawn fixed to the camera with
     // partial scroll for parallax depth
@@ -513,6 +521,34 @@ export class RoofScoutScene extends Phaser.Scene {
     this.fishGroup = this.physics.add.group({ allowGravity: false, immovable: true });
 
     this.buildLevel();
+
+    // The miniature is built from the finished level, so every roof and beam
+    // stands exactly where its physics body is. The flat pictures then step
+    // aside; their bodies stay.
+    const save = getGameState();
+    const stage = mountStage(this, () => {
+      const solid = this.platforms.getChildren().map((p): Ledge => {
+        const o = p as Phaser.GameObjects.TileSprite;
+        return { x: o.x, y: o.y, w: o.displayWidth, h: o.displayHeight };
+      });
+      const groundTop = START_Y + 24;
+      return roofScoutStage({
+        width: GAME_WIDTH, groundY: groundTop, startLine: groundTop - (WORLD_HEIGHT - GAME_HEIGHT),
+        summit: solid[solid.length - 1], ledges: solid.slice(1, -1),
+        mood: save ? storyMood(save, 'Night') : undefined,
+        cat: () => this.player ?? { x: GAME_WIDTH / 2, y: START_Y },
+      });
+    });
+    this.halos = [];
+    if (stage) {
+      driveStage(this, stage, () => ({ x: GAME_WIDTH / 2, y: START_Y + 24 }));
+      bgFill.setVisible(false);
+      bgGfx.setVisible(false);
+      for (const p of this.platforms.getChildren()) (p as Phaser.GameObjects.TileSprite).setVisible(false);
+      for (const f of this.fishGroup.getChildren()) this.addHalo(f, 0xffd870, 0xffe9b0);
+      this.add.rectangle(pinX(GAME_WIDTH / 2), pinY(40), GAME_WIDTH, 56, 0x140d16, 0.6).setScrollFactor(0).setDepth(99);
+      this.watchpointText?.setStroke('#140d16', 3).setColor('#ffe08a');
+    }
 
     // Player — Arcade sprite with a rectangular visual stacked over the
     // physics body. We use the colored rectangle the user requested
@@ -576,6 +612,7 @@ export class RoofScoutScene extends Phaser.Scene {
     this.enemyGroup = this.physics.add.group();
     if (this.difficulty !== 'easy') {
       this.spawnEnemies();
+      if (stage) for (const e of this.enemyGroup.getChildren()) this.addHalo(e, 0xff4030, 0xffb0a0);
       this.physics.add.overlap(this.player, this.enemyGroup, () => {
         if (!this.finished) {
           playSfx('hiss', 0.5);
@@ -600,7 +637,7 @@ export class RoofScoutScene extends Phaser.Scene {
     }).setOrigin(0.5).setScrollFactor(0).setDepth(100);
 
     this.heightText = this.add.text(pinX(20), pinY(50), '0%', {
-      fontFamily: 'Georgia, serif', fontSize: '12px', color: '#4a8a4a',
+      fontFamily: 'Georgia, serif', fontSize: '12px', color: stage ? '#a4eba0' : '#4a8a4a',
     }).setScrollFactor(0).setDepth(100);
 
     // Left of the Quit button, which would otherwise cover the count.
@@ -765,7 +802,7 @@ export class RoofScoutScene extends Phaser.Scene {
     } else {
       this.makePlatform(GAME_WIDTH / 2, this.targetY + 20, 200, 14, 0xdda055);
     }
-    this.add.text(GAME_WIDTH / 2, this.targetY - 10, 'WATCHPOINT', {
+    this.watchpointText = this.add.text(GAME_WIDTH / 2, this.targetY - 10, 'WATCHPOINT', {
       fontFamily: 'Georgia, serif', fontSize: '12px', color: '#dda055',
     }).setOrigin(0.5);
   }
@@ -902,9 +939,21 @@ export class RoofScoutScene extends Phaser.Scene {
     }
   }
 
+  private addHalo(of: Phaser.GameObjects.GameObject, ring: number, fill: number): void {
+    const arc = this.add.circle(0, 0, 13, fill, 0.32).setStrokeStyle(2, ring, 0.9).setDepth(-1);
+    this.halos.push({ of: of as Phaser.GameObjects.Sprite, ring: arc });
+    arc.setPosition(this.halos[this.halos.length - 1].of.x, this.halos[this.halos.length - 1].of.y);
+  }
+
   // ── Update loop ──
 
   update(time: number, _delta: number): void {
+    // Rats keep pacing after the run ends, so their rings follow before the early return.
+    for (const h of this.halos) {
+      if (h.of.active) h.ring.setPosition(h.of.x, h.of.y);
+      else h.ring.setVisible(false);
+    }
+
     if (this.finished || this.tutorialShowing) return;
     if (!this.player.body) return;
     const body = this.player.body as Phaser.Physics.Arcade.Body;
