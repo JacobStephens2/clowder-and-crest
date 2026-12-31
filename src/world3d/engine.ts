@@ -33,6 +33,12 @@ export interface Stage {
   focus?: { x: number; y: number; w: number; h: number; dim: number };
   /** Colour behind everything where there is no sky to see. */
   backdrop?: string;
+  /**
+   * Set when the scene draws this stage itself with `world3d.step()`, right
+   * after its own frame. Scenery that scrolls under live sprites needs this:
+   * the engine's own slower clock would let the two slip against each other.
+   */
+  driven?: boolean;
   update?: (seconds: number, delta: number) => void;
   dispose?: () => void;
 }
@@ -228,15 +234,21 @@ class World3D {
   private readonly tick = (now: number): void => {
     this.frame = requestAnimationFrame(this.tick);
     const stage = this.stage;
-    if (!stage) return;
+    if (!stage || stage.driven) return;
     // A board barely moves behind the game: thirty frames a second saves the battery.
     const budget = stage.view.kind === 'board' ? 31 : 14;
-    const delta = now - this.last;
-    if (delta < budget) return;
+    if (now - this.last >= budget) this.advance(now, budget);
+  };
+
+  /** Draw the next frame of a `driven` stage, in step with the scene that owns it. */
+  step(): void { if (this.stage?.driven && !document.hidden) this.advance(performance.now(), 14); }
+
+  private advance(now: number, budget: number): void {
+    const delta = Math.max(0, now - this.last);
     this.last = now;
     this.adapt(delta, budget);
     this.draw(Math.min(delta, 100) / 1000, (now - this.started) / 1000);
-  };
+  }
 
   /** Ordinary phones get coarser pixels before they ever get a slideshow. */
   private adapt(delta: number, budget: number): void {
