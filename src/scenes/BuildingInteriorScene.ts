@@ -85,7 +85,10 @@ export class BuildingInteriorScene extends Phaser.Scene {
   private buildingId = '';
   private room: Room | null = null;
   private card: HTMLElement | null = null;
+  private way: HTMLButtonElement | null = null;
   private cardTimer = 0;
+  /** When the opening words appeared; 0 once they have made way for the room. */
+  private opened = 0;
   private phase = '';
   private keys: Record<'up' | 'down' | 'left' | 'right' | 'w' | 'a' | 's' | 'd', Phaser.Input.Keyboard.Key> | null = null;
   private stick: TouchJoystick | null = null;
@@ -219,7 +222,7 @@ export class BuildingInteriorScene extends Phaser.Scene {
     here.onFind = spot => {
       this.say(spot.name, spot.line);
       playSfx(spot.pose === 'sleep' ? 'purr' : 'tap', 0.22);
-      if (spot.act === 'shop') this.time.delayedCall(900, () => { if (!this.busy()) eventBus.emit('show-furniture-shop'); });
+      if (spot.act === 'shop') this.time.delayedCall(1500, () => { if (!this.busy()) eventBus.emit('show-furniture-shop'); });
     };
     here.onLeave = () => this.exit();
 
@@ -228,11 +231,15 @@ export class BuildingInteriorScene extends Phaser.Scene {
     this.card.setAttribute('role', 'status');
     document.getElementById('overlay-layer')?.appendChild(this.card);
     this.say(interior.title, interior.prose, 11000);
+    this.opened = this.time.now;
 
     this.stick = new TouchJoystick(this, { homeX: GAME_WIDTH / 2, homeY: 660, activationMinY: 560, cooldownMs: 120, onMoveTick: () => {} });
-    const exitBg = this.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT - 90, 180, 44, 0x2a1e20, 0.94).setStrokeStyle(2, 0xc08a4c);
-    this.add.text(GAME_WIDTH / 2, GAME_HEIGHT - 90, 'Step back outside', { fontFamily: 'Georgia, serif', fontSize: '15px', color: '#ffdda0' }).setOrigin(0.5);
-    exitBg.setInteractive({ useHandCursor: true }).on('pointerdown', () => this.exit());
+    // A page button, because canvas lettering turns to crumbs on a small laptop.
+    this.way = document.createElement('button');
+    this.way.className = 'place-exit';
+    this.way.textContent = 'Step back outside';
+    this.way.addEventListener('click', () => this.exit());
+    document.getElementById('overlay-layer')?.appendChild(this.way);
     this.stick.bringToTop();
 
     // A tap walks; a drag is the joystick. They are told apart when the finger lifts.
@@ -260,6 +267,8 @@ export class BuildingInteriorScene extends Phaser.Scene {
       window.clearTimeout(this.cardTimer);
       this.card?.remove();
       this.card = null;
+      this.way?.remove();
+      this.way = null;
       this.room = null;
       this.tweens.killAll();
       this.input.keyboard?.removeAllKeys(true);
@@ -270,7 +279,7 @@ export class BuildingInteriorScene extends Phaser.Scene {
 
   /** True while a shop, menu or story covers the room. */
   private busy(): boolean {
-    return isPaused() || !!document.querySelector('#overlay-layer :is(.menu-overlay, .panel:not(.hidden), .assign-overlay, .town-overlay, .conversation-overlay, .result-overlay), .narrative-overlay, .day-transition-overlay');
+    return isPaused() || !!document.querySelector('#overlay-layer > :not(#status-bar, #bottom-bar, .hidden, .toast, .place-line, .place-exit), .narrative-overlay, .day-transition-overlay');
   }
 
   private say(name: string, line: string, linger = 7000): void {
@@ -278,6 +287,7 @@ export class BuildingInteriorScene extends Phaser.Scene {
     const title = document.createElement('b');
     title.textContent = name;
     this.card.replaceChildren(title, line);
+    this.opened = 0;
     this.card.classList.add('open');
     window.clearTimeout(this.cardTimer);
     this.cardTimer = window.setTimeout(() => this.card?.classList.remove('open'), linger);
@@ -292,6 +302,14 @@ export class BuildingInteriorScene extends Phaser.Scene {
     const stick = !held && this.stick?.isActive ? this.stick.currentDir : { dr: 0, dc: 0 };
     room.push.x = on('right', 'd') - on('left', 'a') || stick.dc;
     room.push.z = on('down', 's') - on('up', 'w') || stick.dr;
+    if (this.way) {
+      this.way.hidden = held;
+      if (this.card) this.card.hidden = held;
+      const at = world3d.toWindow(GAME_WIDTH / 2, GAME_HEIGHT - 90);
+      Object.assign(this.way.style, { left: `${at.x}px`, top: `${at.y}px` });
+    }
+    // Setting off means the opening words have been read, or never will be.
+    if (this.opened && room.cat.walking && this.time.now - this.opened > 2500) { this.opened = 0; this.card?.classList.remove('open'); }
     if (getCurrentPhase() !== this.phase) room.relight(this.outdoors());
   }
 

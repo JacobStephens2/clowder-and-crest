@@ -342,6 +342,11 @@ export class Room {
     this.cat = new RoomCat(cats.lead, shade);
     this.cat.place(0, HALF.d - .8);
     this.cat.face(0, -1);
+    // A thin gold ring says which cat is yours when friends of the same coat are about.
+    const ring = new THREE.Mesh(new THREE.RingGeometry(.74, .86, 24).rotateX(-Math.PI / 2).scale(1, 1, .6), new THREE.MeshBasicMaterial({ color: '#ffc860', transparent: true, opacity: .6, depthWrite: false }));
+    ring.position.y = .05;
+    ring.userData.free = ring.material;
+    this.cat.root.add(ring);
     this.glow = kit.flame(0, 1.6, 0, .75, 3.4, '#ffe0b8');
     this.glow.flicker = 0;
     this.spots = kit.spots;
@@ -430,6 +435,7 @@ export class Room {
 
   private update(seconds: number, dt: number): void {
     this.aim();
+    this.kit.day.grain = world3d.stats().samples;
     for (const tick of this.kit.ticks) tick(seconds, dt);
     this.step(dt);
     this.cat.update(dt);

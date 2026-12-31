@@ -17,7 +17,7 @@ export class Daylight {
   private readonly uniforms = {
     uTop: { value: new THREE.Color() }, uBot: { value: new THREE.Color() }, uHaze: { value: new THREE.Color() },
     uBeam: { value: new THREE.Color() }, uNight: { value: 0 }, uSnow: { value: 0 }, uFlakes: { value: 0 }, uRain: { value: 0 }, uMist: { value: 0 },
-    uGlass: { value: 1 }, t: shared.time,
+    uGlass: { value: 1 }, uDot: { value: 2 }, t: shared.time,
   };
   private readonly panes: THREE.BufferGeometry[] = [];
   private readonly beams: THREE.BufferGeometry[] = [];
@@ -121,6 +121,8 @@ export class Daylight {
     if (mood.plague) u.uBeam.value.lerp(new THREE.Color('#9fc050').multiplyScalar(strength), .65);
     u.uGlass.value = (1.15 - .72 * L.night) * (1 - .3 * wet);
   }
+  /** Specks stay one picture-pixel wide when a slow phone draws fewer of them. */
+  set grain(samples: number) { this.uniforms.uDot.value = samples; }
   dispose(): void { for (const t of this.trash) t.dispose(); }
 }
 
@@ -173,8 +175,8 @@ const WATER = `${HEAD}uniform sampler2D uGlow;uniform vec4 uRect;void main(){
 float a=sin(w.z*3.1+sin(w.x*.8+t*1.1)*1.4+t*1.5),b=sin(w.x*1.5-w.z*2.1-t*1.1);
 vec3 sky=mix(uTop,uHaze,.4);vec3 c=mix(vec3(.012,.055,.075)+sky*.06,vec3(.03,.13,.15)+sky*.16,.45+.3*a+.2*b);
 vec3 g=vec3(0.);for(int i=0;i<4;i++){vec3 s=texture2D(uGlow,(w.xz+vec2(a*.4+b*.2,-float(i)*.9)-uRect.xy)*uRect.zw).rgb;g+=s*s;}
-c+=g*vec3(.30,.20,.10)*(.35+.65*step(.45,a));
-c+=(uBeam*.35+sky*.25)*step(.93,sin(w.z*2.7+sin(w.x*.9+t)*2.+t)*.5+.5)*step(.3,b);
+c+=g*vec3(.16,.10,.05)*(.35+.65*step(.45,a));
+c+=(uBeam*.16+sky*.16)*step(.93,sin(w.z*2.7+sin(w.x*.9+t)*2.+t)*.5+.5)*step(.3,b);
 gl_FragColor=vec4(c,1.);}`;
-const DUST = `uniform float t;varying float a;void main(){vec3 p=position;float s=p.x*3.7+p.z*5.1;p+=vec3(sin(t*.21+s)*.6,sin(t*.17+s*1.3)*.5,cos(t*.19+s)*.5);
-a=.25+.35*sin(t*.8+s*2.);gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);gl_PointSize=fract(s*7.)>.75?3.:2.;}`;
+const DUST = `uniform float t,uDot;varying float a;void main(){vec3 p=position;float s=p.x*3.7+p.z*5.1;p+=vec3(sin(t*.21+s)*.6,sin(t*.17+s*1.3)*.5,cos(t*.19+s)*.5);
+a=.25+.35*sin(t*.8+s*2.);gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);gl_PointSize=uDot*(fract(s*7.)>.75?1.5:1.);a*=uDot>1.5?1.:.55;}`;
