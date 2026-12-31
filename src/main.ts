@@ -200,8 +200,21 @@ const game = new Phaser.Game(config);
   const isCapacitor = !!(window as any).Capacitor?.isNativePlatform?.();
   const isViteDev = window.location.port === '3200';
   if ('serviceWorker' in navigator && !isCapacitor && !isViteDev) {
+    // On a first visit most files arrive before the worker exists to save
+    // them. Remember them all (browsers list only 250 by default) and ask
+    // again once the worker is listening, or offline play would be blank.
+    if (!navigator.serviceWorker.controller) {
+      performance.setResourceTimingBufferSize(3000);
+      navigator.serviceWorker.addEventListener('controllerchange', async () => {
+        const seen = new Set(performance.getEntriesByType('resource').map((e) => e.name)
+          .filter((url) => url.startsWith(`${location.origin}/`) && !url.startsWith(`${location.origin}/api/`)));
+        for (const url of seen) await fetch(url).then((r) => r.blob()).catch(() => {});
+      }, { once: true });
+    }
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('/sw.js').catch((err) => {
+      // Without update(), a browser that already has a worker may take its
+      // time to look for a newer one.
+      navigator.serviceWorker.register('/sw.js').then((worker) => worker.update()).catch((err) => {
         console.warn('Service worker registration failed:', err);
       });
     });
