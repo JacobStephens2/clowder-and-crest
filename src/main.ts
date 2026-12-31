@@ -158,6 +158,8 @@ const config: Phaser.Types.Core.GameConfig = {
   height: GAME_HEIGHT * DPR,
   parent: 'game-container',
   backgroundColor: '#1c1b19',
+  // Scenes standing in the 3D miniature leave their background clear.
+  transparent: true,
   scale: {
     mode: Phaser.Scale.FIT,
     autoCenter: Phaser.Scale.CENTER_BOTH,

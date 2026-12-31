@@ -1468,3 +1468,10 @@ body.on-job #status-bar { display: none !important; }
 .scene-tutorial .dawn-report { width: min(91vw, 345px); }
 .scene-tutorial h2 { font-size: 23px; color: var(--gilt); }
 .scene-tutorial p { line-height: 1.6; color: var(--paper); }
+
+/* The 3D miniature is drawn behind the whole game. While it is on screen the
+   playfield is see-through and the painted page backdrop steps aside. */
+#world3d { position: fixed; inset: 0 auto auto 0; z-index: 0; display: none; image-rendering: pixelated; pointer-events: none; }
+body.world3d #world3d { display: block; }
+body.world3d::before { display: none; }
+body.world3d #game-wrapper { background: transparent; box-shadow: none; }
