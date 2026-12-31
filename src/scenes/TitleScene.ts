@@ -10,6 +10,8 @@ import { isNative, readAutoSnapshot } from '../systems/NativeFeatures';
 import { enterShowcase, isShowcaseUrlRequested, showTitleScreenDayOfRest, consumePendingTitleDayOfRestReopen } from '../systems/Showcase';
 import { showDayOfRestPanel } from '../ui/DayOfRestPanel';
 import { showToast as renderToast } from '../ui/feedback';
+import { mountStage } from '../world3d/mount';
+import { titleStage } from '../world3d/stages/title';
 
 type SlotPickerMode = 'load' | 'new' | 'choose';
 type TitleSession = Pick<SessionFlowApi, 'activateSaveSlot' | 'showNamePrompt' | 'isActiveSave'>;
@@ -63,12 +65,22 @@ export class TitleScene extends Phaser.Scene {
 
     // A gilt-edged hanging banner over the street. The same street art
     // fills the surrounding viewport, with the title kept in the dark sky.
-    const backdrop = this.add.image(cx, GAME_HEIGHT, 'scene_town_dusk').setOrigin(0.5, 1);
-    backdrop.setDisplaySize(666, 426);
+    const stage = mountStage(this, titleStage);
     const veil = this.add.graphics();
-    for (let y = 418; y < 844; y += 2) {
-      veil.fillStyle(0x1c1214, Math.max(0.12, 1 - (y - 418) / 218));
-      veil.fillRect(0, y, GAME_WIDTH, 2);
+    if (stage) {
+      // Deepen the sky behind the name; the town below keeps its light.
+      for (let y = 9; y < 400; y += 2) {
+        veil.fillStyle(0x140d1c, 0.5 * Math.min(1, (400 - y) / 130));
+        veil.fillRect(9, y, GAME_WIDTH - 18, 2);
+      }
+    } else {
+      const backdrop = this.add.image(cx, GAME_HEIGHT, 'scene_town_dusk').setOrigin(0.5, 1);
+      backdrop.setDisplaySize(666, 426);
+      this.children.bringToTop(veil);
+      for (let y = 418; y < 844; y += 2) {
+        veil.fillStyle(0x1c1214, Math.max(0.12, 1 - (y - 418) / 218));
+        veil.fillRect(0, y, GAME_WIDTH, 2);
+      }
     }
     for (const inset of [9, 14]) {
       veil.lineStyle(1, 0xd49c58, inset === 9 ? 0.85 : 0.38);
@@ -80,7 +92,8 @@ export class TitleScene extends Phaser.Scene {
 
     // Rain particles (subtle lines falling). Animated in update() — using
     // events.on('update') leaks listeners past scene shutdown.
-    this.rainGfx = this.add.graphics();
+    // The 3D town brings its own rain.
+    this.rainGfx = stage ? null : this.add.graphics();
     this.rainDrops = [];
     for (let i = 0; i < 40; i++) {
       this.rainDrops.push({
@@ -154,7 +167,7 @@ export class TitleScene extends Phaser.Scene {
       color: '#edcda5', resolution: DPR,
     }).setOrigin(0.5);
 
-    this.add.ellipse(cx, 416, 112, 12, 0x080505, 0.65);
+    this.add.ellipse(cx, 416, 112, stage ? 6 : 12, 0x080505, 0.65);
     for (const x of [cx - 105, cx + 105]) {
       const glow = this.add.circle(x, 381, 26, 0xffb747, 0.07);
       this.tweens.add({ targets: glow, alpha: 0.18, duration: 1300, yoyo: true, repeat: -1 });
