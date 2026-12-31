@@ -1478,6 +1478,11 @@ body.on-job #status-bar { display: none !important; }
 #world3d { position: fixed; inset: 0 auto auto 0; z-index: 0; display: none; image-rendering: pixelated; pointer-events: none; }
 body.world3d #world3d { display: block; }
 body.world3d::before { display: none; }
+/* The result and the talks dim the whole window: as a phone-wide column they cut
+   a black strip out of the 3D world. A shadow takes no clicks. */
+body.world3d .job-result { box-shadow: 0 0 0 100vmax #191414f7; }
+body.world3d .conversation-overlay { box-shadow: 0 0 0 100vmax #141210fa; }
+body.world3d #game-wrapper:has(.job-result, .conversation-overlay) { overflow: visible; }
 /* On a phone Chrome took a strip under the top bar for covered and left the game
    out of it, losing a room's name and its Back button. A layer of its own for the
    bars cures that. Not wider: it would re-anchor the panels fixed to the window. */
