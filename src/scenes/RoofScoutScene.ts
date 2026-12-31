@@ -92,6 +92,13 @@ const PLAYER_GRAVITY_Y = 1050;
  *  generous so the wall-jump feels easy to fire on touch. */
 const WALL_NEAR_PX = 16;
 
+/** Where to put things that are pinned to the screen (scroll factor 0).
+ *  The camera zooms by DPR around its own middle, so on a sharp screen a
+ *  pinned object at plain game coordinates lands outside the view: that is
+ *  how the title, height, fish count and Quit button used to vanish. */
+const pinX = (x: number): number => x + GAME_WIDTH * (DPR - 1) / 2;
+const pinY = (y: number): number => y + GAME_HEIGHT * (DPR - 1) / 2;
+
 // Each chunk is one vertical band of authored level. Chunks are stacked
 // upward from the start until the world is filled. Y values are RELATIVE
 // to the chunk anchor (negative = up). Coordinates are converted to
@@ -485,7 +492,7 @@ export class RoofScoutScene extends Phaser.Scene {
     // Parallax stone-wall background — slower scroll factor than the
     // platforms so depth reads in the climbing motion. A simple tinted
     // tileSprite sits at viewport-fixed Y but Y-scrolls at 0.3.
-    this.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2, GAME_WIDTH, GAME_HEIGHT, 0x1a161e)
+    this.add.rectangle(pinX(GAME_WIDTH / 2), pinY(GAME_HEIGHT / 2), GAME_WIDTH, GAME_HEIGHT, 0x1a161e)
       .setScrollFactor(0);
     // Brick stripes — pure decoration, drawn fixed to the camera with
     // partial scroll for parallax depth
@@ -499,6 +506,7 @@ export class RoofScoutScene extends Phaser.Scene {
         bgGfx.lineBetween(offset + col * 80, y, offset + col * 80, y + 40);
       }
     }
+    bgGfx.setPosition(pinX(0), pinY(0) * 0.7);
     bgGfx.setScrollFactor(0, 0.3);
 
     this.platforms = this.physics.add.staticGroup();
@@ -587,15 +595,16 @@ export class RoofScoutScene extends Phaser.Scene {
 
     // ── HUD (camera-fixed) ──
     const job = getJob(this.jobId);
-    this.add.text(GAME_WIDTH / 2, 26, `${job?.name ?? 'Roof Scout'} (${this.difficulty})`, {
+    this.add.text(pinX(GAME_WIDTH / 2), pinY(26), `${job?.name ?? 'Roof Scout'} (${this.difficulty})`, {
       fontFamily: 'Georgia, serif', fontSize: '15px', color: '#c4956a',
     }).setOrigin(0.5).setScrollFactor(0).setDepth(100);
 
-    this.heightText = this.add.text(20, 50, '0%', {
+    this.heightText = this.add.text(pinX(20), pinY(50), '0%', {
       fontFamily: 'Georgia, serif', fontSize: '12px', color: '#4a8a4a',
     }).setScrollFactor(0).setDepth(100);
 
-    this.fishText = this.add.text(GAME_WIDTH - 20, 50, '\u{1F41F} 0', {
+    // Left of the Quit button, which would otherwise cover the count.
+    this.fishText = this.add.text(pinX(GAME_WIDTH - 72), pinY(50), '\u{1F41F} 0', {
       fontFamily: 'Georgia, serif', fontSize: '12px', color: '#dda055',
     }).setOrigin(1, 0).setScrollFactor(0).setDepth(100);
 
@@ -606,9 +615,9 @@ export class RoofScoutScene extends Phaser.Scene {
     const barTop = 80;
     const barBottom = GAME_HEIGHT - 30;
     const barHeight = barBottom - barTop;
-    this.add.rectangle(barX, (barTop + barBottom) / 2, 4, barHeight, 0x2a2520)
+    this.add.rectangle(pinX(barX), pinY((barTop + barBottom) / 2), 4, barHeight, 0x2a2520)
       .setScrollFactor(0).setDepth(100);
-    this.heightBar = this.add.rectangle(barX, barBottom, 4, 0, 0x4a8a4a)
+    this.heightBar = this.add.rectangle(pinX(barX), pinY(barBottom), 4, 0, 0x4a8a4a)
       .setOrigin(0.5, 1).setScrollFactor(0).setDepth(100);
 
     // Quit button — moved to top-right (was bottom-right). The bottom
@@ -616,10 +625,10 @@ export class RoofScoutScene extends Phaser.Scene {
     // hit by every miss-tap and the player effectively had no way out.
     // Now lives in the HUD strip alongside the title/height/fish so a
     // tap on it can never be confused with a jump input.
-    const quitBg = this.add.rectangle(GAME_WIDTH - 32, 50, 56, 24, 0x2a2520, 0.9)
+    const quitBg = this.add.rectangle(pinX(GAME_WIDTH - 32), pinY(50), 56, 24, 0x2a2520, 0.9)
       .setStrokeStyle(1, 0x6b5b3e)
       .setScrollFactor(0).setDepth(100);
-    const quitText = this.add.text(GAME_WIDTH - 32, 50, 'Quit', {
+    const quitText = this.add.text(pinX(GAME_WIDTH - 32), pinY(50), 'Quit', {
       fontFamily: 'Georgia, serif', fontSize: '13px', color: '#c4956a',
     }).setOrigin(0.5).setScrollFactor(0).setDepth(101);
     quitBg.setInteractive({ useHandCursor: true });
@@ -1364,11 +1373,11 @@ export class RoofScoutScene extends Phaser.Scene {
     if (won) {
       playSfx('victory');
       haptic.success();
-      this.add.text(GAME_WIDTH / 2, GAME_HEIGHT / 2 - 20, 'Watchpoint reached!', {
+      this.add.text(pinX(GAME_WIDTH / 2), pinY(GAME_HEIGHT / 2 - 20), 'Watchpoint reached!', {
         fontFamily: 'Georgia, serif', fontSize: '22px', color: '#dda055',
       }).setOrigin(0.5).setScrollFactor(0).setDepth(200);
       if (this.fishCollected > 0) {
-        this.add.text(GAME_WIDTH / 2, GAME_HEIGHT / 2 + 8, `+${this.fishCollected} bonus fish`, {
+        this.add.text(pinX(GAME_WIDTH / 2), pinY(GAME_HEIGHT / 2 + 8), `+${this.fishCollected} bonus fish`, {
           fontFamily: 'Georgia, serif', fontSize: '13px', color: '#c4956a',
         }).setOrigin(0.5).setScrollFactor(0).setDepth(200);
       }
@@ -1391,7 +1400,7 @@ export class RoofScoutScene extends Phaser.Scene {
     } else {
       playSfx('fail');
       haptic.error();
-      this.add.text(GAME_WIDTH / 2, GAME_HEIGHT / 2 - 10, 'You fell.', {
+      this.add.text(pinX(GAME_WIDTH / 2), pinY(GAME_HEIGHT / 2 - 10), 'You fell.', {
         fontFamily: 'Georgia, serif', fontSize: '22px', color: '#cc6666',
       }).setOrigin(0.5).setScrollFactor(0).setDepth(200);
       this.time.delayedCall(1500, () => this.quitRun());
