@@ -16,7 +16,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { devServerEnv } from './helpers/playtestPage.mjs';
+import { devServerEnv, stubOutsideServices } from './helpers/playtestPage.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -135,6 +135,7 @@ async function main() {
     deviceScaleFactor: 2,
   });
   const page = await ctx.newPage();
+  await stubOutsideServices(page);
 
   const consoleErrors = [];
   const consoleWarns = [];

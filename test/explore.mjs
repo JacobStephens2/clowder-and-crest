@@ -13,7 +13,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { devServerEnv } from './helpers/playtestPage.mjs';
+import { devServerEnv, stubOutsideServices } from './helpers/playtestPage.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -143,6 +143,8 @@ async function main() {
     deviceScaleFactor: 2,
   });
   const page = await ctx.newPage();
+  // A deployed site (DEV_SERVER_URL) is tested with its real services.
+  if (['localhost', '127.0.0.1'].includes(new URL(BASE).hostname)) await stubOutsideServices(page);
 
   const consoleErrors = [];
   page.on('console', (msg) => {

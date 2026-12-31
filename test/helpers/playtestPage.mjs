@@ -11,3 +11,9 @@ export function devServerEnv() {
   }
   return env;
 }
+
+/** Playtests run signed out and without the cloud server or the analytics host. */
+export async function stubOutsideServices(page) {
+  await page.route('https://analytics.stephens.page/**', (route) => route.fulfill({ body: '' }));
+  await page.route('**/api/auth/me', (route) => route.fulfill({ json: { user: null } }));
+}

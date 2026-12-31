@@ -16,7 +16,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { devServerEnv } from './helpers/playtestPage.mjs';
+import { devServerEnv, stubOutsideServices } from './helpers/playtestPage.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SCREENSHOT_DIR = path.join(__dirname, 'screenshots', 'smoke');
@@ -79,10 +79,8 @@ async function main() {
     localStorage.clear();
   });
   const page = await ctx.newPage();
-  // Local gameplay tests run without the optional cloud server.
-  if (['localhost', '127.0.0.1'].includes(new URL(BASE).hostname)) {
-    await page.route('**/api/auth/me', route => route.fulfill({ json: { user: null } }));
-  }
+  // A deployed site (DEV_SERVER_URL) is tested with its real services.
+  if (['localhost', '127.0.0.1'].includes(new URL(BASE).hostname)) await stubOutsideServices(page);
 
   let ignoreFailures = false;
   page.on('console', (msg) => {
