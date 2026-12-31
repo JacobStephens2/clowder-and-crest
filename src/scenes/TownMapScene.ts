@@ -335,10 +335,14 @@ export class TownMapScene extends Phaser.Scene {
       homeX: GAME_WIDTH / 2, homeY: GAME_HEIGHT - 170, activationMinY: 470, cooldownMs: 200, onMoveTick: () => {},
     });
     let dragged = false;
-    this.input.on('pointerdown', () => { dragged = false; });
+    // A minigame's Quit acts on finger down; that finger then lifts over the town.
+    let pressedHere = false;
+    this.input.on('pointerdown', () => { dragged = false; pressedHere = true; });
     this.input.on('pointermove', () => { if (stick.isActive) dragged = true; });
     this.input.on('pointerup', (pointer: Phaser.Input.Pointer) => {
-      if (dragged || pointer.getDuration() > 500 || pointer.getDistance() > 14 * DPR) return;
+      const ours = pressedHere;
+      pressedHere = false;
+      if (!ours || dragged || pointer.getDuration() > 500 || pointer.getDistance() > 14 * DPR) return;
       const box = this.game.canvas.getBoundingClientRect();
       (this.street as TownWorld).tap(box.left + pointer.x / this.scale.width * box.width, box.top + pointer.y / this.scale.height * box.height);
     });
