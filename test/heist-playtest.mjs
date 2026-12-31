@@ -4,7 +4,7 @@
 //   3. Rotating a ring's gap to the top flips isSet → true
 //   4. Rotating off the top flips isSet → false
 //   5. Counter-clockwise rotation works (dir=-1)
-//   6. Hard difficulty populates trap notches; easy/medium do not
+//   6. Every unlinked ring has trap notches: one on easy, two or three on hard
 //   7. Triggering a trap notch resets the ring to startRotation
 //   8. Linked rings update their isSet when the partner rotates
 //   9. checkWin / endGame fire when all rings are set
@@ -223,6 +223,7 @@ async function main() {
     const ccwCheck = await page.evaluate(() => {
       const scene = window.__clowderGame.scene.getScene('HeistScene');
       const ring = scene.rings[scene.rings.length - 1]; // outermost, no link
+      ring.trapNotches = []; // a trap would send the ring back to its start
       const before = ring.rotation;
       scene.rotateRing(scene.rings.length - 1, -1);
       const after = ring.rotation;
@@ -233,8 +234,8 @@ async function main() {
     console.log(`  Rotation: ${ccwCheck.before} → ${ccwCheck.after} (expected ${ccwCheck.expected})`);
     check('Counter-clockwise rotation produces expected rotation', ccwCheck.after === ccwCheck.expected);
 
-    // ── 5. Hard difficulty has trap notches; easy does not ──
-    console.log('\n=== Trap notches present on hard, absent on easy ===');
+    // ── 5. Easy got one trap per ring so it can't be won by spam-clicking ──
+    console.log('\n=== Trap notches: one per ring on easy, more on hard ===');
     const trapCheck = await page.evaluate(async () => {
       const game = window.__clowderGame;
       // Sample easy
@@ -246,6 +247,9 @@ async function main() {
       game.scene.start('HeistScene', { difficulty: 'easy', jobId: 'mill_mousing', catId: 'player_wildcat' });
       const easyScene = game.scene.getScene('HeistScene');
       const easyTotal = easyScene.rings.reduce((sum, r) => sum + r.trapNotches.length, 0);
+      // Linked rings are already the harder part and carry no traps.
+      const trapsPerRing = (s) => s.rings.filter((r) => r.linkedTo < 0).map((r) => r.trapNotches.length);
+      const easyPerRing = trapsPerRing(easyScene);
 
       // Sample hard
       for (const scene of game.scene.getScenes(true)) {
@@ -258,11 +262,12 @@ async function main() {
       const hardTotal = hardScene.rings.reduce((sum, r) => sum + r.trapNotches.length, 0);
       const hardRingsWithTraps = hardScene.rings.filter((r) => r.trapNotches.length > 0).length;
 
-      return { easyTotal, hardTotal, hardRingsWithTraps, hardRingCount: hardScene.rings.length };
+      return { easyPerRing, hardPerRing: trapsPerRing(hardScene), easyTotal, hardTotal, hardRingsWithTraps, hardRingCount: hardScene.rings.length };
     });
     console.log(`  Easy total trap notches: ${trapCheck.easyTotal}`);
     console.log(`  Hard total trap notches: ${trapCheck.hardTotal}, rings with traps: ${trapCheck.hardRingsWithTraps}/${trapCheck.hardRingCount}`);
-    check('Easy has zero trap notches', trapCheck.easyTotal === 0);
+    check('Easy has exactly one trap notch on every unlinked ring', trapCheck.easyPerRing.length > 0 && trapCheck.easyPerRing.every((n) => n === 1));
+    check('Hard has two or three on every unlinked ring', trapCheck.hardPerRing.length > 0 && trapCheck.hardPerRing.every((n) => n === 2 || n === 3));
     check('Hard has at least one trap notch', trapCheck.hardTotal >= 1);
 
     // ── 6. Triggering a trap notch resets the ring to startRotation ──
