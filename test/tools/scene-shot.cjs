@@ -8,6 +8,7 @@ const installed = '/opt/pw-browsers/chromium';
 (async () => {
   const [, , out, scene, data = '{}', which = 'both', script = ''] = process.argv;
   const save = JSON.parse(fs.readFileSync(path.join(__dirname, '../test_saves/test-save-everything-unlocked.json'), 'utf8'));
+  save.lastPlayedTimestamp = Date.now(); // no "welcome back" report
   save.flags = { ...save.flags, tutorial_complete: true, clowder_intro_shown: true };
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || (fs.existsSync(installed) ? installed : undefined), args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   const sizes = { phone: { width: 390, height: 844, dpr: 2, touch: true }, laptop: { width: 1366, height: 768, dpr: 1, touch: false } };
@@ -22,7 +23,7 @@ const installed = '/opt/pw-browsers/chromium';
     await page.evaluate(async () => { const t = window.__clowderGame.scene.getScene('TitleScene'); await t.session.activateSaveSlot(1, { kind: 'continue' }); });
     await page.waitForTimeout(700);
     await page.evaluate(([key, d]) => {
-      document.querySelectorAll('.narrative-overlay,.day-transition-overlay').forEach(e => e.remove());
+      document.querySelectorAll('.narrative-overlay,.day-transition-overlay,#overlay-layer > div:not([id])').forEach(e => e.remove());
       const g = window.__clowderGame;
       for (const s of g.scene.getScenes(true)) g.scene.stop(s.scene.key);
       document.body.classList.remove('title-view', 'in-town', 'in-square', 'at-home');
@@ -30,7 +31,7 @@ const installed = '/opt/pw-browsers/chromium';
     }, [scene, JSON.parse(data)]);
     await page.waitForTimeout(700);
     // Tutorials pause the scene until their button is pressed.
-    for (let i = 0; i < 3; i++) { const b = page.locator('.scene-tutorial button').first(); if (await b.isVisible().catch(() => false)) { await b.click(); await page.waitForTimeout(200); } }
+    for (let i = 0; i < 3; i++) { const b = page.locator('.scene-tutorial button').first(); if (await b.count()) { await b.evaluate(e => e.click()); await page.waitForTimeout(200); } }
     if (script) await page.evaluate(script);
     await page.waitForTimeout(Number(process.env.WAIT || 1200));
     await page.screenshot({ path: `${out}-${k}.png` });
