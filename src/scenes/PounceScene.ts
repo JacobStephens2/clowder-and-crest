@@ -276,7 +276,7 @@ export class PounceScene extends Phaser.Scene {
     });
     // Ability + structure name on the right side of the HUD so the player
     // always knows which power they have and which board they're playing
-    this.abilityHintText = this.add.text(GAME_WIDTH - 20, 55, `${this.currentStructure.name} · ${ability.name}`, {
+    this.abilityHintText = this.add.text(GAME_WIDTH - 20, 68, `${this.currentStructure.name} · ${ability.name}`, {
       fontFamily: 'Georgia, serif', fontSize: '11px', color: '#dda055',
     }).setOrigin(1, 0);
 
