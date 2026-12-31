@@ -86,7 +86,7 @@ export class Round {
     this.gates = t.gates.map(tile => ({ tile, shut: 0 }));
     this.bells = t.bells.map(tile => ({ tile, rest: 0 }));
     this.scent = new Int32Array(t.cell.length).fill(-99999);
-    this.purr = breed === 'tuxedo' ? .8 : .4;
+    this.purr = breed === 'tuxedo' ? .85 : .5;
     this.lastStreet = t.start;
     this.catWay = this.ways(t.start);
   }
@@ -281,7 +281,7 @@ export class Round {
     this.scent[tile] = this.time;
     this.lastStreet = tile;
     this.catWay = this.ways(tile, true);
-    for (const f of this.fish) if (!f.taken && f.tile === tile) { f.taken = true; this.fishGot++; this.please(.17); this.tell('fish', X, Y, this.chain); }
+    for (const f of this.fish) if (!f.taken && f.tile === tile) { f.taken = true; this.fishGot++; this.please(.2); this.tell('fish', X, Y, this.chain); }
     this.lamps.forEach((l, i) => { if (l.tile === tile && !l.out) { l.out = secs(13); this.please(.07); this.tell('lamp', X, Y, i); } });
     for (const w of this.washing) if (w.tile === tile && w.state === 'up') { w.state = 'down'; w.timer = secs(8); this.tell('sheet', X, Y); }
     for (const g of this.geese) if (g.tile === tile && !g.gone && this.breed !== 'russian_blue') {
@@ -312,7 +312,13 @@ export class Round {
       case 'charge': return 8.6;
       case 'lure': return 3.9 * hard;
     }
-    return (d.kind === 'hound' ? 3.45 : d.kind === 'collie' ? 3.6 : 2.3) * hard * (this.spec.short > 9 ? 1.05 : 1);
+    // One dog at a time leads the chase. The others hang back a little, so that
+    // the way out is not shut from both sides at once.
+    const c = this.cat, mine = Math.hypot(this.px(d) - this.px(c), this.py(d) - this.py(c));
+    const x = this.px(c), y = this.py(c);
+    const lead = mine < 6 ? this.dogs.find(o => o !== d && FANG.has(o.state) && Math.hypot(this.px(o) - x, this.py(o) - y) < Math.min(3.5, mine)) : undefined;
+    const pincer = lead && (this.px(lead) - x) * (this.px(d) - x) + (this.py(lead) - y) * (this.py(d) - y) < 0;
+    return (pincer ? .52 : lead ? .74 : 1) * (d.kind === 'hound' ? 3.3 : d.kind === 'collie' ? 3.45 : 2.1) * hard * (this.spec.short > 9 ? 1.05 : 1);
   }
   private sees(d: Dog): boolean {
     const c = this.cat;
@@ -356,6 +362,7 @@ export class Round {
   forecast(steps = 5): number {
     const c = this.cat;
     let at = this.lastStreet, dir = c.dir;
+    if (!c.moving) return at;
     for (let k = 0; k < steps; k++) {
       let n = this.next(at, dir);
       if (this.type(n) !== STREET) {
@@ -409,8 +416,7 @@ export class Round {
       // Out of sight: go and look where the cat was last seen, then wander.
       if (here === d.goal || !d.plan.length && d.state === 'hunt' && this.follow(d, d.goal, 1).length === 0) {
         if (d.state !== 'lost') { d.state = 'lost'; d.timer = secs(1.6); d.plan = []; this.tell('lost', this.x(here), this.y(here), d.id); return; }
-        const road = this.town.kennels.concat(this.town.fish, this.town.rats);
-        d.goal = road[Math.floor(this.rnd() * road.length)];
+        d.goal = this.somewhere();
       }
       d.state = 'hunt'; d.plan = this.follow(d, d.goal); return;
     }
@@ -424,6 +430,7 @@ export class Round {
     }
     d.plan = this.follow(d, this.lastStreet);
   }
+  private somewhere(): number { const road = this.town.kennels.concat(this.town.fish, this.town.rats); return road[Math.floor(this.rnd() * road.length)]; }
   private line(from: number, dir: Dir): number[] {
     const out: number[] = [];
     for (let n = this.next(from, dir); this.dogOpen(n); n = this.next(n, dir)) out.push(n);
@@ -442,7 +449,7 @@ export class Round {
     if (d.state === 'flee' && --d.timer <= 0) d.state = 'hunt';
     if (d.state === 'wrap' && --d.timer <= 0) { d.state = 'hunt'; d.pause = 20; }
     if (d.state === 'lure' && --d.timer <= 0) d.state = 'hunt';
-    if (d.state === 'lost') { if (--d.timer > 0) return; d.state = 'hunt'; d.plan = []; if (d.kind !== 'hound') d.goal = d.tile; }
+    if (d.state === 'lost') { if (--d.timer > 0) return; d.state = 'hunt'; d.plan = []; d.goal = this.somewhere(); }
     if (d.t === 0) {
       this.think(d);
       if (['wind', 'dizzy', 'lost'].includes(d.state) || !d.plan.length) return;

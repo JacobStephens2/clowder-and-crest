@@ -35,9 +35,11 @@ void launch({
     const falls = new Map<number, number>();
     const tall = () => innerHeight > innerWidth;
     const picture = new Picture(host.reduced);
-    let round = new Round(LEVELS[level], breed, tall());
-    let built = { level, tall: tall() };
-    const stage = picture.build(round, LEVELS[level]);
+    // A newcomer's title shows a full chase, dogs and washing and all.
+    const shown = Math.max(level, 5);
+    let round = new Round(LEVELS[shown], breed, tall());
+    let built = { level: shown, tall: tall() };
+    const stage = picture.build(round, LEVELS[shown]);
     let demo: Player | null = new Player(round, { ...HANDS.good, slip: 0, miss: 0 }, random(5));
     let rest = 0;
     const tune = new Tune(sound);
@@ -63,7 +65,7 @@ void launch({
     };
     const panel = new Panel(host, {
       level: () => level, cat: () => breed, reached: () => reached,
-      wear: b => { breed = b; store.set('cat', b); if (demo || !round.time) { round = new Round(LEVELS[level], breed, built.tall, 0, round.town); picture.start(round); demo = new Player(round, { ...HANDS.good, slip: 0, miss: 0 }, random(5)); } },
+      wear: b => { breed = b; store.set('cat', b); if (demo) { round = new Round(LEVELS[shown], breed, built.tall, 0, round.town); picture.start(round); demo = new Player(round, { ...HANDS.good, slip: 0, miss: 0 }, random(5)); } },
       go: n => {
         // Leave whatever card or title is up by its own button, so the shell keeps count.
         wantNext = n;
@@ -159,15 +161,17 @@ void launch({
       const press: Press = { held: finger || input.held.size > 0 };
       const next = turns.shift(); if (next !== undefined) press.turn = next;
       if (act) { press.act = true; act = false; }
+      if (coach?.round === round) { const w = coach.step(); if (w.act) wishes.push('act'); else if (w.turn !== undefined && w.turn !== null) wishes.push(['right', 'down', 'left', 'up'][w.turn]); }
       round.step(robot?.round === round ? robot.step() : press);
       for (const e of round.events.slice()) happen(e);
     };
     const purring = () => { if (round.chain >= 3 && !round.over) sound.play('purr', { loop: true, volume: .5, rate: 1 + Math.min(10, round.chain) * .035 }); else sound.stop('purr'); };
 
-    let robot: Player | null = null;
+    let robot: Player | null = null, coach: Player | null = null;
+    const wishes: string[] = [];
     const game: Game & { test: unknown } = {
       // For the test scripts only: jump to an alley, or let a bot hold the reins.
-      test: { go: start, robot: (hands = 'good') => { robot = new Player(round, HANDS[hands], random(9)); }, round: () => round, purr: () => { round.purr = 1; } },
+      test: { go: start, robot: (hands = 'good') => { robot = new Player(round, HANDS[hands], random(9)); }, coach: () => { coach = new Player(round, HANDS.good, random(4)); wishes.length = 0; }, wishes: () => wishes.splice(0), round: () => round, purr: () => { round.purr = 1; } },
       stage,
       begin: () => { start(wantNext ?? level); wantNext = null; },
       next: () => { start(wantNext ?? level); wantNext = null; picture.settle(); },
@@ -191,7 +195,7 @@ void launch({
           rest += delta * 60;
           for (let k = 0; rest >= 1 && k < 4; k++, rest--) { picture.remember(); round.step(demo.step()); for (const e of round.events.slice()) picture.happen(e); }
           if (rest > 4) rest = 0;
-          if (round.over || round.time > 2400) { round = new Round(LEVELS[level], breed, built.tall, 0, round.town); picture.start(round); demo = new Player(round, { ...HANDS.good, slip: 0, miss: 0 }, random(Math.floor(seconds * 9))); }
+          if (round.over || round.time > 2400) { round = new Round(LEVELS[shown], breed, built.tall, 0, round.town); picture.start(round); demo = new Player(round, { ...HANDS.good, slip: 0, miss: 0 }, random(Math.floor(seconds * 9))); }
           blend = Math.min(1, rest);
         }
         picture.frame(playing ? hold ? 1 : Math.min(1, owed + blend * slow) : demo ? blend : 1, delta, seconds, playing || !demo);

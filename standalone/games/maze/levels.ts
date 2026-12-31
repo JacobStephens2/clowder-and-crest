@@ -38,7 +38,7 @@ const ROWS: Row[] = [
   ['Stop, Thief!', 15, 9, 27, 't1 r5 f6 h2', 45, 'That big rat steals your fish. Catch him and take them back!', 'stolen'],
   ['Partners in Crime', 15, 9, 28, 't2 r5 f6 c1 h1 s1', 45],
   ['Smugglers\' Steps', 15, 9, 29, 't1 r6 f6 c1 b1 o2 s1', 50],
-  ['High Tide', 17, 9, 30, 't2 r7 f7 c1 h1 b1 s2 g1', 55],
+  ['High Tide', 17, 9, 30, 't2 r6 f7 c1 h1 b1 s2 g1', 55],
   // Snowy Castle: gates that shut behind you, the bell, the King of Rats
   ['Mind the Gate', 15, 9, 31, 'r7 f5 h2 p3', 45, 'The gate falls shut behind you. Let them howl!', 'gate'],
   ['Portcullis', 15, 9, 32, 'r7 f5 c1 h1 p3 w1', 45],
@@ -47,7 +47,7 @@ const ROWS: Row[] = [
   ['Midnight Mass', 15, 9, 35, 't1 r7 f6 h1 b1 c1 n2', 50],
   ['Watch Change', 17, 9, 36, 'r8 f6 h1 b1 c1 n1 p2 L4', 55],
   ['The Rat King', 15, 9, 37, 'k1 r4 f5 h2', 50, 'The King of Rats! It takes three bites.', 'king'],
-  ['Royal Guard', 15, 9, 38, 'k1 r5 f5 b1 c1 w2 p1', 55],
+  ['Royal Guard', 15, 9, 38, 'k1 r4 f5 b1 c1 w3 p1', 55],
   ['Crown Drains', 17, 9, 39, 'k1 r5 f6 h1 b1 c1 s2 L4', 60],
   ['The Long Midnight', 17, 11, 40, 'k1 t1 r8 f8 h2 b1 c1 w2 o2 n1 g1', 75],
 ];

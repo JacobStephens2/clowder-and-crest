@@ -30,7 +30,7 @@ export class Picture {
   private bits: Bit[] = [];
   private before: { cat: [number, number, number]; dogs: [number, number][]; rats: [number, number][] } = { cat: [0, 0, 0], dogs: [], rats: [] };
   private dogTurn: number[] = []; private ratTurn: number[] = [];
-  private catTurn = 0; private catHigh = 0; private stride = 0; private squash = 0; private puff = 0;
+  private catTurn = 0; private catHigh = 0; private stride = 0; private squash = 0; private puff = 0; private puffed = 0;
   private shake = 0; private kick = 0; private punch = 0;
   private lampGlow: number[] = [];
   private bells: number[] = []; private gateDown: number[] = []; private sheetDrop: number[] = [];
@@ -104,7 +104,7 @@ export class Picture {
       case 'bonk': shake(.32); this.kick = 1; this.wave(X, Z, '#fff', 2.4); this.burst('star', 12, X, .6, Z, '#ffe45c', 3.8, .3); this.burst('puff', 8, X, .2, Z, '#c8b8b0', 2.4, .4, .6, 0, .9); break;
       case 'charge': shake(.08); this.burst('puff', 6, X, .1, Z, '#e0c8b8', 2, .34, .5, 0, .9); break;
       case 'bop': case 'bowl': this.punch = 1; shake(.24); this.wave(X, Z, '#ffe45c', 3); this.burst('star', 14, X, .6, Z, '#fff0a0', 4.4, .32); break;
-      case 'hiss': shake(.36); this.puff = 1; this.kick = 1.4; this.wave(X, Z, '#e0b0ff', 13, .75); this.wave(X, Z, '#ffffff', 7, .5); this.burst('puff', 12, X, .4, Z, '#c8a0ff', 4, .4, .7, 0, 1); break;
+      case 'hiss': shake(.36); this.puff = 1; this.puffed = 0; this.kick = 1.4; this.wave(X, Z, '#e0b0ff', 13, .75); this.wave(X, Z, '#ffffff', 7, .5); this.burst('puff', 12, X, .4, Z, '#c8a0ff', 4, .4, .7, 0, 1); break;
       case 'saved': this.jolt = 1; break;
       case 'caught': shake(.4); this.kick = 1; this.burst('puff', 16, X, .4, Z, '#e8dce8', 2.8, .5, .8, 0, .9); this.burst('star', 8, X, .7, Z, '#ff9d8a', 3, .3, .9); break;
       case 'won': this.burst('heart', 14, X, .8, Z, '#ff8ab4', 3.6, .34, 1.4, 3); this.burst('star', 18, X, .6, Z, '#ffd84a', 5, .32, 1.2); break;
@@ -167,13 +167,18 @@ export class Picture {
     if (g.purr >= 1 && !g.over) { const q = (t * 1.6) % 1; G.add('ring', cx, .05 + this.catHigh, cz, 1 + q * 1.3, '#ffcf5a', .9 * (1 - q), 0, 1 + q * 1.3, 1.6); G.add('glow', cx, .045 + this.catHigh, cz, 2.6, '#ffb84a', .35 + .15 * Math.sin(t * 9), 0, 2.6, 1.3); }
     if (g.hiss || this.puff > .05) { // the monster the dogs see
       const m = this.puff;
-      A.add('monster', cx + .4, 1.1 + m * .6, cz - 1.1, 5.2 * m, '#1c0a3a', .62 * m, 0, 5.2 * m);
-      A.add('eyes', cx + 1.86 * m, 1.1 + m * .6 + .75 * m, cz - 1.1 - 1.05 * m, .95 * m, '#e8ff5a', m, 0, .5 * m, 1.7);
+      // Huge for a heartbeat, then thin enough to see the street through.
+      const far = g.hiss ? Math.min(1, Math.max(.3, 1.35 - (this.puffed += delta) * 1.15)) : .3;
+      const big = 6.2 * m * (1 + Math.sin(t * 30) * .012), my = 1.6, mz = Math.max(cz - 1.6, oz + 1.9), mx = Math.min(-ox - 1.6, Math.max(ox + 1.6, cx));
+      A.add('glow', mx, my, mz, big * 1.7, '#a860ff', .7 * m * far, 0, big * 1.5, 1.5);
+      A.add('monster', mx, my, mz, big, '#1a0838', .86 * m * far, 0, big);
+      // Eyes sit in the holes of the head.
+      A.add('eyes', mx + big * .286, my + big * .118 * Math.cos(.98), mz - big * .118 * Math.sin(.98), big * .3, '#f2ff62', m * Math.min(1, far + .25), 0, big * .15, 2);
       G.add('glow', cx, .045, cz, 5, '#b070ff', .4 * m, 0, 5, 1.3);
     }
     // Hidden in the dark: only her eyes give her away.
     if (c.hidden && !c.warp && !g.over) A.add('eyes', cx, y + .95 * size, cz + .15, .42, '#b9d4ff', .55 + .3 * Math.sin(t * 4), 0, .26, 1.4);
-    s.catLight.position.set(cx, 1.05 + this.catHigh, cz + .1); s.catLight.power = c.hidden ? .28 : g.lamps.length ? .6 : .8;
+    s.catLight.position.set(cx, 1.05 + this.catHigh, cz + .1); s.catLight.power = c.hidden ? .42 : g.lamps.length ? .6 : .8;
     if (running && c.leap === 0 && Math.random() < delta * 9 && !this.calm) this.burst('puff', 1, cx - DX[c.dir] * .3, .06 + this.catHigh, cz - DY[c.dir] * .3, '#d8c8c0', .4, .17, .35, 0, .8);
 
     // ── dogs: body, mood and the path in their head ──
@@ -349,15 +354,17 @@ export class Picture {
     const up = this.safeTop / vh * 2 * tan * back / Math.sin(steep) / 2;
     this.down = playing || this.down > .99 ? Math.min(1, this.down + delta * 1.7) : this.down;
     const q = this.down * this.down * (3 - 2 * this.down);
-    const goalX = ease(cx * .5, cx * move, q), goalZ = ease(cz * .5, cz * move - up, q);
-    const quick = Math.min(1, delta * 5);
+    // On the title the cat runs beside the words, not behind them.
+    const wide = vw > vh;
+    const goalX = ease(wide ? cx + 3.6 : cx, cx * move, q), goalZ = ease(wide ? cz - .6 : cz + .2, cz * move - up, q);
+    const quick = Math.min(1, delta * (q < .1 ? 2.2 : 5));
     if (this.look.lengthSq() === 0) this.look.set(goalX, 0, goalZ);
     this.look.x = ease(this.look.x, goalX, quick); this.look.z = ease(this.look.z, goalZ, quick);
     this.shake *= Math.exp(-delta * 9); this.kick *= Math.exp(-delta * 6); this.punch *= Math.exp(-delta * 5);
     this.near = ease(this.near, nearDog < 2.2 && playing && !this.calm ? .965 : 1, Math.min(1, delta * 4));
     const done = this.round.over ? .8 : 1;
     this.near = ease(this.near, this.round.over ? done : this.near, Math.min(1, delta * 3));
-    const d = ease(Math.max(13, back * .8), back, q) * this.near * (1 - (this.calm ? 0 : this.punch * .035 + this.kick * .03));
+    const d = ease(wide ? 17 : 21, back, q) * this.near * (1 - (this.calm ? 0 : this.punch * .035 + this.kick * .03));
     const pitch = ease(.72, steep, q);
     const swing = (1 - q) * Math.sin(seconds * .13) * .25;
     const jx = this.shake ? Math.sin(this.clock * 71) * this.shake : 0, jz = this.shake ? Math.sin(this.clock * 57 + 1) * this.shake : 0;

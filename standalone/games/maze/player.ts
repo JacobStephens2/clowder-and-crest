@@ -25,6 +25,7 @@ export class Player {
   private prey: number[][] = [];
   private queue: { at: number; press: Press }[] = [];
   private asked = '';
+  private askedAt = 0;
   constructor(readonly round: Round, readonly hands: Hands, private readonly rnd: () => number) {}
 
   step(): Press {
@@ -96,8 +97,8 @@ export class Player {
     this.press({ turn: best.dir, held: false }, `${at}:${best.dir}`);
   }
   private press(p: Press, name: string): void {
-    if (this.asked === name || this.queue.some(q => q.press.act && p.act)) return;
-    this.asked = name;
+    if (this.asked === name && this.round.time - this.askedAt < 45 || this.queue.some(q => q.press.act && p.act)) return;
+    this.asked = name; this.askedAt = this.round.time;
     if (this.rnd() < this.hands.miss) return;
     if (p.turn !== undefined && p.turn !== null && this.rnd() < this.hands.slip) p = { turn: ((p.turn + (this.rnd() < .5 ? 1 : 3)) % 4) as Dir, held: false };
     if (p.turn !== undefined) this.queue = this.queue.filter(q => q.press.act);
