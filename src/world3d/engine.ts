@@ -48,7 +48,7 @@ float bayer(vec2 p){vec2 q=mod(floor(p),4.);float a=mod(q.x,2.),b=mod(q.y,2.),c=
 vec3 finish(vec3 c,vec2 cell){
  if(mist>0.){float m=ns(vec2(u.x*asp*3.+t*.05,u.y*5.-t*.02))*.6+ns(vec2(u.x*asp*7.-t*.07,u.y*11.))*.4;c=mix(c,fogC,mist*smoothstep(.25,.85,m)*.6);}
  c=pow(max(c,0.),vec3(1./2.2));
- float l=dot(c,vec3(.3,.59,.11));c=mix(vec3(l),c,1.14);c=mix(c,c*c*(3.-2.*c),.35);
+ float l=dot(c,vec3(.3,.59,.11));c=clamp(mix(vec3(l),c,1.14),0.,1.);c=mix(c,c*c*(3.-2.*c),.35);
  c+=mix(vec3(.012,.0,.03),vec3(.018,.008,-.01),smoothstep(.1,.8,l));
  vec2 f=max(max(focus.xy-u,u-focus.zw),0.)*vec2(asp,1.);c*=1.-dim*smoothstep(0.,.16,length(f));
  for(int i=0;i<3;i++){float k=float(i),s=28.+k*26.;
