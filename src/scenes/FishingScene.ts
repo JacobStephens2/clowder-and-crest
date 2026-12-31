@@ -6,6 +6,9 @@ import { getJob } from '../systems/JobBoard';
 import { playSfx } from '../systems/SfxManager';
 import { haptic } from '../systems/NativeFeatures';
 import { attachStandardCleanup, showMinigameTutorial } from '../ui/sceneHelpers';
+import { mountStage } from '../world3d/mount';
+import { storyMood } from '../world3d/storyMood';
+import { ROD_TIP, fishingStage } from '../world3d/stages/fishing';
 
 // ── Layout constants ──
 const BAR_HEIGHT = 360;
@@ -29,6 +32,9 @@ const BAR_BORDER_COLOR = 0x3a3530;
 const CATCH_FULL_COLOR = 0x4a8a4a;
 const CATCH_EMPTY_COLOR = 0x8a4a4a;
 const LINE_COLOR = 0x8b7355;
+
+/** The same message colours, bright enough to read over the 3D harbour. */
+const OVER_WATER: Record<string, string> = { '#6b5b3e': '#f0dcb0', '#4a8a4a': '#8ff08a', '#c4956a': '#ffd9a0', '#dda055': '#ffd040' };
 
 // ── Difficulty settings ──
 interface DifficultyConfig {
@@ -191,6 +197,8 @@ export class FishingScene extends Phaser.Scene {
   fishName = 'Fish';
   fishRarity: Rarity = 'common';
   private ripples: Phaser.GameObjects.Arc[] = [];
+  /** True while the 3D harbour draws the water and the pier. */
+  private miniature = false;
 
   constructor() {
     super({ key: 'FishingScene' });
@@ -286,46 +294,24 @@ export class FishingScene extends Phaser.Scene {
       this.tutorialShowing = true;
     }
 
-    // ── Water background ──
-    const waterTop = 180;
-    this.add.rectangle(GAME_WIDTH / 2, waterTop + (GAME_HEIGHT - waterTop) / 2,
-      GAME_WIDTH, GAME_HEIGHT - waterTop, WATER_COLOR);
-
-    // Water surface shimmer lines
-    const waterGfx = this.add.graphics();
-    waterGfx.lineStyle(1, 0x3a4a5a, 0.3);
-    for (let i = 0; i < 8; i++) {
-      const wy = waterTop + 10 + i * 25;
-      waterGfx.beginPath();
-      waterGfx.moveTo(0, wy);
-      for (let x = 0; x < GAME_WIDTH; x += 20) {
-        waterGfx.lineTo(x + 10, wy + Math.sin(x * 0.1 + i) * 3);
-      }
-      waterGfx.strokePath();
+    const save = getGameState();
+    this.miniature = !!mountStage(this, () => fishingStage({
+      float: { x: GAME_WIDTH / 2 + 30, y: 260 },
+      bar: { x: BAR_X_RIGHT, y: BAR_Y, height: BAR_HEIGHT, zone: BAR_HEIGHT * this.diffConfig.zoneSize },
+      state: () => this, mood: save ? storyMood(save, 'Dusk') : {},
+    }));
+    if (this.miniature) {
+      this.add.rectangle(GAME_WIDTH / 2, 49, 290, 66, 0x1a1218, 0.8).setStrokeStyle(1, 0x9c7046);
+      this.add.rectangle(GAME_WIDTH / 2, BAR_Y + BAR_HEIGHT + 30, 250, 28, 0x1a1218, 0.8).setStrokeStyle(1, 0x9c7046);
     }
 
-    // ── Dock ──
+    const waterTop = 180;
+    if (!this.miniature) this.drawFlatWater(waterTop);
+
+    // ── Cat sprite on dock ──
     const dockX = 30;
     const dockW = 160;
     const dockY = waterTop - 10;
-    if (this.textures.exists('dock_sprite')) {
-      const dockSpr = this.add.sprite(dockX + dockW / 2, dockY + 10, 'dock_sprite');
-      dockSpr.texture.setFilter(Phaser.Textures.FilterMode.NEAREST);
-      dockSpr.setDisplaySize(dockW, 60);
-    } else {
-      // Dock supports (posts)
-      this.add.rectangle(dockX + 20, dockY + 30, 8, 50, 0x4a3a2a);
-      this.add.rectangle(dockX + dockW - 20, dockY + 30, 8, 50, 0x4a3a2a);
-      // Main platform
-      this.add.rectangle(dockX + dockW / 2, dockY, dockW, 16, DOCK_COLOR);
-      // Planks
-      for (let p = 0; p < 5; p++) {
-        const px = dockX + 16 + p * 32;
-        this.add.rectangle(px, dockY, 30, 14, DOCK_PLANK).setStrokeStyle(1, 0x4a3a2a, 0.5);
-      }
-    }
-
-    // ── Cat sprite on dock ──
     const catX = dockX + dockW - 40;
     const catY = dockY - 20;
     const idleKey = `${this.catBreed}_idle_east`;
@@ -352,6 +338,10 @@ export class FishingScene extends Phaser.Scene {
     this.bobber = this.add.circle(bobberX, this.bobberHomeY, 6, 0xdda055)
       .setStrokeStyle(2, 0x6b5b3e);
     this.bobber.setDepth(5);
+    if (this.miniature) {
+      this.bobber.setFillStyle(0xff5a3c).setStrokeStyle(2.5, 0xfff4dc);
+      this.drawRod();
+    }
     // Gentle idle bob — small Y oscillation while we wait for a bite
     this.tweens.add({
       targets: this.bobber,
@@ -393,22 +383,24 @@ export class FishingScene extends Phaser.Scene {
 
     // ── Fish zone bar (right side) ──
     // Background
+    const frame = this.miniature ? 0xe0a848 : BAR_BORDER_COLOR;
+    const frameWidth = this.miniature ? 2 : 1;
     this.add.rectangle(BAR_X_RIGHT, BAR_Y + BAR_HEIGHT / 2, BAR_WIDTH + 4, BAR_HEIGHT + 4, BAR_BG_COLOR)
-      .setStrokeStyle(1, BAR_BORDER_COLOR);
+      .setStrokeStyle(frameWidth, frame);
 
     // Fish zone (green area that bounces)
     const zonePxHeight = BAR_HEIGHT * this.diffConfig.zoneSize;
     this.zoneRect = this.add.rectangle(
       BAR_X_RIGHT, BAR_Y + BAR_HEIGHT - this.zoneY - zonePxHeight / 2,
-      BAR_WIDTH, zonePxHeight, FISH_ZONE_COLOR, 0.5
+      BAR_WIDTH, zonePxHeight, this.miniature ? 0x6ee868 : FISH_ZONE_COLOR, this.miniature ? 1 : 0.5
     );
 
     // Hook indicator
     this.hookRect = this.add.rectangle(
       BAR_X_RIGHT, BAR_Y + BAR_HEIGHT,
-      HOOK_WIDTH, HOOK_HEIGHT, HOOK_COLOR
+      HOOK_WIDTH, HOOK_HEIGHT, this.miniature ? 0xffc860 : HOOK_COLOR
     );
-    this.hookRect.setStrokeStyle(1, 0xffffff, 0.3);
+    this.hookRect.setStrokeStyle(1, 0xffffff, this.miniature ? 1 : 0.3);
 
     // Labels
     this.add.text(BAR_X_RIGHT, BAR_Y - 12, 'Fish', {
@@ -417,7 +409,7 @@ export class FishingScene extends Phaser.Scene {
 
     // ── Catch meter (left side) ──
     this.add.rectangle(BAR_X_LEFT, BAR_Y + BAR_HEIGHT / 2, BAR_WIDTH + 4, BAR_HEIGHT + 4, BAR_BG_COLOR)
-      .setStrokeStyle(1, BAR_BORDER_COLOR);
+      .setStrokeStyle(frameWidth, frame);
 
     this.catchFillRect = this.add.rectangle(
       BAR_X_LEFT, BAR_Y + BAR_HEIGHT, BAR_WIDTH, 0, CATCH_FULL_COLOR, 0.7
@@ -427,7 +419,7 @@ export class FishingScene extends Phaser.Scene {
     this.catchBorderRect = this.add.rectangle(
       BAR_X_LEFT, BAR_Y + BAR_HEIGHT / 2, BAR_WIDTH + 4, BAR_HEIGHT + 4
     );
-    this.catchBorderRect.setStrokeStyle(1, BAR_BORDER_COLOR);
+    this.catchBorderRect.setStrokeStyle(frameWidth, frame);
     this.catchBorderRect.setFillStyle(0x000000, 0);
 
     this.add.text(BAR_X_LEFT, BAR_Y - 12, 'Catch', {
@@ -437,7 +429,7 @@ export class FishingScene extends Phaser.Scene {
     // ── Instruction text ──
     this.instructionText = this.add.text(GAME_WIDTH / 2, BAR_Y + BAR_HEIGHT + 30,
       'Hold to reel in!', {
-      fontFamily: 'Georgia, serif', fontSize: '12px', color: '#6b5b3e',
+      fontFamily: 'Georgia, serif', fontSize: this.miniature ? '15px' : '12px', color: '#6b5b3e',
     }).setOrigin(0.5);
 
     // ── Quit button ──
@@ -464,6 +456,73 @@ export class FishingScene extends Phaser.Scene {
 
     attachStandardCleanup(this);
     eventBus.emit('show-ui');
+  }
+
+  /** A message colour that can be read on whatever is behind it. */
+  private readable(color: string): string { return this.miniature ? OVER_WATER[color] ?? color : color; }
+
+  /** The rod in the cat's paws, and the slack line while the float is out. */
+  private drawRod(): void {
+    const rod = this.add.graphics().setDepth(4);
+    rod.lineStyle(4, 0x1a1218, 1).lineBetween(158, 160, ROD_TIP.x, ROD_TIP.y);
+    rod.lineStyle(2, 0xe0b070, 1).lineBetween(158, 160, ROD_TIP.x, ROD_TIP.y);
+    const slack = this.add.graphics().setDepth(4);
+    const hang = () => {
+      slack.clear();
+      if (!this.bobber.visible || this.finished) return;
+      slack.lineStyle(1.25, 0xf4ead4, 0.85).beginPath();
+      slack.moveTo(ROD_TIP.x, ROD_TIP.y);
+      for (let i = 1; i <= 8; i++) {
+        const t = i / 8;
+        const sag = this.phase === 'bite' ? 0 : Math.sin(t * Math.PI) * 14;
+        slack.lineTo(ROD_TIP.x + (this.bobber.x - ROD_TIP.x) * t - sag * 0.5, ROD_TIP.y + (this.bobber.y - 5 - ROD_TIP.y) * t + sag);
+      }
+      slack.strokePath();
+    };
+    // Scenes are reused, so a listener left behind would draw on a dead line.
+    this.events.on('postupdate', hang);
+    this.events.once('shutdown', () => this.events.off('postupdate', hang));
+  }
+
+  /** The old painted water and dock, for when the 3D harbour is off. */
+  private drawFlatWater(waterTop: number): void {
+    // ── Water background ──
+    this.add.rectangle(GAME_WIDTH / 2, waterTop + (GAME_HEIGHT - waterTop) / 2,
+      GAME_WIDTH, GAME_HEIGHT - waterTop, WATER_COLOR);
+
+    // Water surface shimmer lines
+    const waterGfx = this.add.graphics();
+    waterGfx.lineStyle(1, 0x3a4a5a, 0.3);
+    for (let i = 0; i < 8; i++) {
+      const wy = waterTop + 10 + i * 25;
+      waterGfx.beginPath();
+      waterGfx.moveTo(0, wy);
+      for (let x = 0; x < GAME_WIDTH; x += 20) {
+        waterGfx.lineTo(x + 10, wy + Math.sin(x * 0.1 + i) * 3);
+      }
+      waterGfx.strokePath();
+    }
+
+    // ── Dock ──
+    const dockX = 30;
+    const dockW = 160;
+    const dockY = waterTop - 10;
+    if (this.textures.exists('dock_sprite')) {
+      const dockSpr = this.add.sprite(dockX + dockW / 2, dockY + 10, 'dock_sprite');
+      dockSpr.texture.setFilter(Phaser.Textures.FilterMode.NEAREST);
+      dockSpr.setDisplaySize(dockW, 60);
+    } else {
+      // Dock supports (posts)
+      this.add.rectangle(dockX + 20, dockY + 30, 8, 50, 0x4a3a2a);
+      this.add.rectangle(dockX + dockW - 20, dockY + 30, 8, 50, 0x4a3a2a);
+      // Main platform
+      this.add.rectangle(dockX + dockW / 2, dockY, dockW, 16, DOCK_COLOR);
+      // Planks
+      for (let p = 0; p < 5; p++) {
+        const px = dockX + 16 + p * 32;
+        this.add.rectangle(px, dockY, 30, 14, DOCK_PLANK).setStrokeStyle(1, 0x4a3a2a, 0.5);
+      }
+    }
   }
 
   update(_time: number, delta: number): void {
@@ -499,7 +558,7 @@ export class FishingScene extends Phaser.Scene {
 
     if (this.instructionText) {
       this.instructionText.setText('Waiting for a bite...');
-      this.instructionText.setColor('#6b5b3e');
+      this.instructionText.setColor(this.readable('#6b5b3e'));
     }
     this.timerText?.setText('');
 
@@ -513,7 +572,7 @@ export class FishingScene extends Phaser.Scene {
   private tickBite(): void {
     if (this.instructionText) {
       this.instructionText.setText('BITE! Hold to set the hook!');
-      this.instructionText.setColor('#dda055');
+      this.instructionText.setColor(this.readable('#dda055'));
     }
     if (this.bobber) {
       // Twitch — pulse scale to draw the eye
@@ -558,7 +617,7 @@ export class FishingScene extends Phaser.Scene {
     if (this.instructionText) {
       // Reveal which fish was hooked, with rarity-coded color
       this.instructionText.setText(`${this.fishName}! (${this.fishProfile.behavior})`);
-      this.instructionText.setColor(RARITY_COLOR[this.fishRarity]);
+      this.instructionText.setColor(this.readable(RARITY_COLOR[this.fishRarity]));
     }
     playSfx('splash', 0.5);
   }
@@ -689,10 +748,10 @@ export class FishingScene extends Phaser.Scene {
 
     if (hookInZone) {
       this.catchMeter += this.diffConfig.catchRate * dt;
-      this.hookRect.setFillStyle(0x6aba6a); // bright green when in zone
+      this.hookRect.setFillStyle(this.miniature ? 0xe8ffd8 : 0x6aba6a); // bright green when in zone
     } else {
       this.catchMeter -= this.diffConfig.drainRate * dt;
-      this.hookRect.setFillStyle(HOOK_COLOR);
+      this.hookRect.setFillStyle(this.miniature ? 0xffc860 : HOOK_COLOR);
     }
     this.catchMeter = Phaser.Math.Clamp(this.catchMeter, 0, 1);
 
@@ -707,13 +766,18 @@ export class FishingScene extends Phaser.Scene {
     const g = Math.floor(0x4a + (0x8a - 0x4a) * this.catchMeter);
     const b = 0x4a;
     this.catchFillRect.setFillStyle((r << 16) | (g << 8) | b, 0.7);
+    if (this.miniature) {
+      // Same red-to-green meaning, bright enough to read against dusk water.
+      const m = this.catchMeter;
+      this.catchFillRect.setFillStyle(Phaser.Display.Color.GetColor(230 - 130 * m, 90 + 140 * m, 80), 1);
+    }
 
     // ── Update fishing line ──
     this.fishLine.clear();
-    this.fishLine.lineStyle(1.5, LINE_COLOR, 0.6);
+    this.fishLine.lineStyle(1.5, this.miniature ? 0xf4ead4 : LINE_COLOR, this.miniature ? 0.9 : 0.6);
     // Line from cat (rod tip) down to hook position on the right bar
-    const rodTipX = 150;
-    const rodTipY = 155;
+    const rodTipX = this.miniature ? ROD_TIP.x : 150;
+    const rodTipY = this.miniature ? ROD_TIP.y : 155;
     const hookWorldX = BAR_X_RIGHT;
     const hookWorldY = BAR_Y + BAR_HEIGHT - this.hookY;
     this.fishLine.beginPath();
@@ -750,13 +814,13 @@ export class FishingScene extends Phaser.Scene {
     // ── Update instruction text ──
     if (hookInZone) {
       this.instructionText.setText('Reeling in...');
-      this.instructionText.setColor('#4a8a4a');
+      this.instructionText.setColor(this.readable('#4a8a4a'));
     } else if (this.isReeling) {
       this.instructionText.setText('Find the fish zone!');
-      this.instructionText.setColor('#c4956a');
+      this.instructionText.setColor(this.readable('#c4956a'));
     } else {
       this.instructionText.setText('Hold to reel in!');
-      this.instructionText.setColor('#6b5b3e');
+      this.instructionText.setColor(this.readable('#6b5b3e'));
     }
 
     // ── Win/lose checks ──
@@ -836,7 +900,7 @@ export class FishingScene extends Phaser.Scene {
     haptic.warning();
 
     this.add.text(GAME_WIDTH / 2, GAME_HEIGHT / 2 - 20, 'It got away...', {
-      fontFamily: 'Georgia, serif', fontSize: '24px', color: '#aa4444',
+      fontFamily: 'Georgia, serif', fontSize: '24px', color: this.miniature ? '#ff9a8c' : '#aa4444',
     }).setOrigin(0.5);
 
     this.add.text(GAME_WIDTH / 2, GAME_HEIGHT / 2 + 15, message, {
