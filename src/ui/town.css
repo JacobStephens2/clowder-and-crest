@@ -238,7 +238,7 @@ body.town-3d:not(.in-square) #town-street { display: none; }
   body.town-3d.in-square.desk-blocked #town-street:not(:has(.destination)) { filter: none; }
   /* While a panel is open the town waits in the half-light behind it. */
   body.town-3d.in-square.desk-blocked:not(:has(#town-street .destination)) #world3d { filter: brightness(.55); }
-  body.town-3d .street-heading { left: 3%; top: calc(var(--mast) + 3vh); }
+  body.town-3d .street-heading { left: 3%; top: calc(var(--mast) + 3vh); text-shadow: 0 0 3px #140a08, 0 1px 6px #140a08, 0 0 16px #140a08; }
   body.town-3d .street-walking { top: calc(var(--mast) + 5vh + 54px); left: 45%; }
   .town-places { left: 47.5%; top: calc(var(--mast) + 5vh); transform: translateX(-50%); }
   #town-street .town-tag { font-size: clamp(15px, 1.15vw, 18px); }
