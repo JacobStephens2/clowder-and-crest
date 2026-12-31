@@ -107,9 +107,9 @@ export function grave(kit: Kit, x: number, z: number, d: number, solid = false):
     // A chest tomb: broad, pale and clearly something you walk around.
     kit.box('stone', PALETTE.stoneDark, .92, .14, d * .92, x, 0, z);
     kit.box('stone', c, .74, .34, d * .7, x, .14, z);
-    kit.box('flat', kit.shade('#c6c0d0', .02), .86, .1, d * .82, x, .48, z);
-    kit.box('flat', '#8f889c', .1, .02, d * .5, x, .58, z + .02);
-    kit.box('flat', '#8f889c', .4, .02, .1, x, .58, z - d * .1);
+    swept(kit, 'flat', kit.shade('#c6c0d0', .02), .86, .1, d * .82, x, .48, z);
+    swept(kit, 'flat', '#8f889c', .1, .02, d * .5, x, .58, z + .02);
+    swept(kit, 'flat', '#8f889c', .4, .02, .1, x, .58, z - d * .1);
     return;
   }
   const kind = Math.floor(kit.range(0, 3));
