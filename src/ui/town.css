@@ -239,16 +239,17 @@ body.town-3d:not(.in-square) #town-street { display: none; }
   /* While a panel is open the town waits in the half-light behind it. */
   body.town-3d.in-square.desk-blocked:not(:has(#town-street .destination)) #world3d { filter: brightness(.55); }
   body.town-3d .street-heading { left: 3%; top: calc(var(--mast) + 3vh); text-shadow: 0 0 3px #140a08, 0 1px 6px #140a08, 0 0 16px #140a08; }
-  body.town-3d .street-walking { top: calc(var(--mast) + 5vh + 54px); left: 45%; }
-  .town-places { left: 47.5%; top: calc(var(--mast) + 5vh); transform: translateX(-50%); }
+  body.town-3d .street-walking { top: calc(var(--mast) + 54px); left: 45%; }
+  /* Hung from the bar at the top, so the row reads as part of the menu and the town stays open below it. */
+  .town-places { left: 50%; top: var(--mast); transform: translateX(-50%); }
   #town-street .town-tag { font-size: clamp(15px, 1.15vw, 18px); }
 }
 @media (min-width: 1200px) and (min-height: 600px) {
   .town-places-open { display: none; }
   #town-places-list, .town-places.open #town-places-list {
-    display: flex; width: auto; gap: 0; margin: 0; padding: 0; background: #291c16f0; border: 1px solid #906744; box-shadow: 0 3px 12px #12060880;
+    display: flex; width: auto; gap: 0; margin: 0; padding: 0; background: #291c16f0; border: 1px solid #906744; border-top: 0; border-radius: 0 0 4px 4px; box-shadow: 0 3px 12px #12060880;
   }
-  #town-street #town-places-list button { border: 0; border-radius: 0; background: none; font-size: clamp(13px, .98vw, 17px); padding: 10px clamp(7px, .72vw, 16px); }
+  #town-street #town-places-list button { border: 0; border-radius: 0; background: none; font-size: clamp(13px, .98vw, 17px); padding: 7px clamp(7px, .72vw, 16px); }
   #town-street #town-places-list button + button { border-left: 1px solid #5d412f; }
   #town-street #town-places-list button:is(:hover, :focus-visible) { background: #63371b; }
 }
