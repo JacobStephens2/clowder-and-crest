@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "prebuild": "npm install --include=dev --no-save --no-audit --no-fund",
     "build": "tsc && vite build",
     "preview": "vite preview",
     "check": "npm run check:static && npm run check:ios-actions && npm run test:logic && npm run test:cloud",

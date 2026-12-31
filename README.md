@@ -96,6 +96,11 @@ npm run check        # Static checks, logic regressions, Cloud Save regressions
 npx tsc --noEmit     # Type-check without writing the deployed dist/
 ```
 
+Production runs `npm run build` directly after a fast-forward. Its `prebuild`
+step updates installed dependencies, including build tools, without rewriting
+the manifests. Run `bash test/deploy-build.sh` to exercise a build with stale
+dependencies in a temporary checkout.
+
 Cloud Save checks include a headless panel test using browser Storage. After
 `npm ci`, install Chromium once with `npx playwright install chromium`.
 `npm run test:cloud` runs just the Cloud Save regressions; the remaining checks
