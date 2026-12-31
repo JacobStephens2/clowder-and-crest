@@ -67,7 +67,7 @@ function shaky(p: Plan, h: Hand, r: Random): Plan {
 }
 function replay(level: Level, plans: Plan[]): Round { const r = new Round(level); for (const p of plans) shoot(r, p); return r; }
 const worth = (r: Round, before: Round) => (before.rats - r.rats) * 10 + (r.phase === 'won' ? 30 : 0) + (before.things.filter(t => t.alive).length - r.things.filter(t => t.alive).length) * .4;
-export function round(level: Level, hand: Hand, rand: Random): { won: boolean; used: number; steps: number; left: number } {
+export function round(level: Level, hand: Hand, rand: Random): { won: boolean; used: number; steps: number; left: number; way: string } {
   const done: Plan[] = [];
   let r = new Round(level);
   let steps = 0;
@@ -85,7 +85,9 @@ export function round(level: Level, hand: Hand, rand: Random): { won: boolean; u
     const p = shaky(best, hand, rand);
     steps += shoot(r, p); done.push(p);
   }
-  return { won: r.phase === 'won', used: done.length, steps, left: r.rats };
+  // Two wins count as different ways when their first flings differ clearly.
+  const way = `${Math.round(done[0].angle * 5)}/${done[0].tap === null ? '-' : Math.round(done[0].tap / 12)}/${done.length}`;
+  return { won: r.phase === 'won', used: done.length, steps, left: r.rats, way };
 }
 
 declare const process: { argv: string[] };
@@ -118,13 +120,14 @@ if (mode === 'scan') each((l, n) => {
 });
 if (mode === 'play') each((l, n) => {
   let out = `${n} ${l.name} (par ${l.par}/${l.cats.length})`;
+  const ways = new Set<string>();
   for (const [name, hand] of Object.entries(HANDS)) {
     const rand = random(n * 97 + name.length);
     const stars = [0, 0, 0, 0];
     let time = 0;
-    for (let i = 0; i < Number(many); i++) { const q = round(l, hand, rand); stars[q.won ? q.used <= l.par ? 3 : q.used === l.par + 1 ? 2 : 1 : 0]++; time += q.steps; }
+    for (let i = 0; i < Number(many); i++) { const q = round(l, hand, rand); stars[q.won ? q.used <= l.par ? 3 : q.used === l.par + 1 ? 2 : 1 : 0]++; time += q.steps; if (q.won) ways.add(q.way); }
     out += ` | ${name} loss ${stars[0]} 1* ${stars[1]} 2* ${stars[2]} 3* ${stars[3]} ${(time / 60 / Number(many)).toFixed(0)}s`;
   }
-  return out;
+  return `${out} | won in ${ways.size} ways`;
 });
 void TOP_SPEED;

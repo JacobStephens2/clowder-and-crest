@@ -82,8 +82,13 @@ function create(shell: Host) {
     view.show(round); view.reframe(cut); view.shot = 'look';
     const first = [...FIRST].find(([, at]) => at === index);
     // The ghostly finger draws a shot that really works.
-    const rat = round.nearest(SLING.x, SLING.y, 99);
-    for (let a = .05; a < 1 && index === 0 && rat; a += .02) { const e = round.path(Math.cos(a) * .92, Math.sin(a) * .92).pop(); if (e && Math.hypot(e.x - rat.x, e.y - rat.y) < .8) { show = { x: Math.cos(a) * .92, y: Math.sin(a) * .92 }; break; } }
+    for (let a = .1, hits = 0; a < 1 && index === 0 && hits < 3; a += .05) {
+      const x = Math.cos(a) * .92, y = Math.sin(a) * .92, trial = new Round(LEVELS[0]);
+      trial.launch(x, y);
+      for (let i = 0; i < 400 && (trial.phase === 'fly' || trial.phase === 'rest'); i++) trial.step();
+      if (trial.phase !== 'won') { hits = 0; continue; }
+      show = { x, y }; hits++;
+    }
     host.hint(round.level.hint ?? null);
     if (first && index) host.say(`${NAMES[first[0]]}!`, 'good');
   }
@@ -246,7 +251,7 @@ function create(shell: Host) {
         const u = (demo % 2.4) / 2.4, q = u < .2 ? 0 : u < .62 ? (1 - Math.cos((u - .2) / .42 * Math.PI)) / 2 : u < .84 ? 1 : 0;
         const full = clamp(Math.min(innerWidth, innerHeight) * .34, 84, 170);
         const dx = -full * show.x * q, dy = full * show.y * q;
-        const x = innerWidth * .56, y = innerHeight * .72 - full * .2;
+        const x = innerWidth * (innerWidth > innerHeight ? .4 : .56), y = innerHeight * .72 - full * .2;
         finger.hidden = u > .9;
         finger.style.transform = `translate(${x + dx}px,${y + dy}px) scale(${u < .2 ? 1.5 - u * 2.5 : u > .84 ? 1.4 : 1})`;
         const p = pullOf(dx, dy);
