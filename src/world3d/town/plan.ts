@@ -42,12 +42,12 @@ export const PIERS = [{ x: -9, long: 9 }, { x: 3.4, long: 8 }, { x: 14, long: 9 
 export const PIER_W = 2.7;
 export const QUAY = 15.8;
 
-/** Plain houses: x, z, turn, floors. */
+/** Plain houses: x, z, turn, floors. The two low ones stand between the camera and the doors of the mill and the cathedral. */
 export const HOUSES: [number, number, number, number][] = [
   [-23.4, -4.6, 0, 3], [-23.6, 1.4, Math.PI / 2, 2], [-26, 8.6, 0, 3], [-25.4, -9.4, 0, 2],
-  [21.6, -14.8, .1, 2], [27.2, 7.6, 0, 2],
+  [21.6, -14.8, .1, 2], [27.2, 7.6, 0, 1],
   [-4, -19.6, 0, 3], [.6, -20.4, .06, 3], [5, -19.6, 0, 2], [-1.8, -25, 0, 2], [3.4, -25.4, 0, 3],
-  [26.8, -13.6, 0, 3], [26, -20.4, .2, 2], [-7.2, -9.2, 0, 2], [7.4, -10, 0, 2],
+  [26.8, -13.6, 0, 3], [26, -20.4, .2, 2], [-7.2, -9.2, 0, 1], [7.4, -10, 0, 2],
 ];
 
 export const LAMPS: [number, number][] = [
