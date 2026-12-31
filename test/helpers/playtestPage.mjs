@@ -14,7 +14,10 @@ export function devServerEnv() {
   return env;
 }
 
-/** Playtests run signed out and without the cloud server or the analytics host. */
+/**
+ * Playtests run signed out and without the cloud server or the analytics host.
+ * PLAYTEST_LOOK=flat plays the flat boards instead of the 3D miniatures.
+ */
 export async function stubOutsideServices(page) {
   await page.route('https://analytics.stephens.page/**', (route) => route.fulfill({ body: '' }));
   await page.route('**/api/auth/me', (route) => route.fulfill({ json: { user: null } }));
@@ -22,6 +25,7 @@ export async function stubOutsideServices(page) {
   await page.addInitScript(() => {
     if (navigator.serviceWorker) navigator.serviceWorker.register = () => new Promise(() => {});
   });
+  if (process.env.PLAYTEST_LOOK === 'flat') await page.addInitScript(() => localStorage.setItem('clowder_miniature', 'off'));
 }
 
 /** All pictures and sounds are in and the title screen is up. A fixed wait is a guess on a busy machine. */
