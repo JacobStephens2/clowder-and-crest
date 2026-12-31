@@ -1259,6 +1259,7 @@ body:has(.result-overlay, .conversation-overlay, .assign-overlay:not(.job-picker
 .offer-name { font-size: 16px; }
 .offer-arrow { grid-column: 3; grid-row: 1 / 3; font-size: 24px; color: var(--gilt); }
 .offer-place { color: var(--muted); font-size: 12px; text-transform: capitalize; }
+.square-jobs { display: block; width: 100%; padding: 13px 4px; font: 16px Georgia, serif; text-align: center; color: #ffedc3; background: none; border: 0; cursor: pointer; }
 .offer-place em { color: #ffa58c; }
 .offer-games, .offer-pay { grid-column: 1 / -1; font-size: 13px; line-height: 1.4; }
 .offer-games { margin-top: 6px; color: #e7d7c3; }
