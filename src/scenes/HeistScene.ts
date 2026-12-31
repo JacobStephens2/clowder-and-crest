@@ -6,6 +6,8 @@ import { getJob } from '../systems/JobBoard';
 import { playSfx } from '../systems/SfxManager';
 import { haptic, hapticPattern, isNative } from '../systems/NativeFeatures';
 import { showMinigameTutorial } from '../ui/sceneHelpers';
+import { mountStage } from '../world3d/mount';
+import { TOOTH, heistStage } from '../world3d/stages/heist';
 
 interface Ring {
   notches: number;
@@ -54,6 +56,8 @@ export class HeistScene extends Phaser.Scene {
    *  warning so they don't repeat on every drawRings call. */
   private noiseWarned60 = false;
   private noiseWarned85 = false;
+  /** True while the 3D strongbox is drawing the plain ring segments. */
+  private miniature = false;
 
   constructor() { super({ key: 'HeistScene' }); }
 
@@ -169,6 +173,9 @@ export class HeistScene extends Phaser.Scene {
       () => { this.tutorialShowing = false; }
     )) { this.tutorialShowing = true; }
 
+    this.miniature = !!mountStage(this, () => heistStage({ x: GAME_WIDTH / 2, y: 330, rings: this.rings }));
+    if (this.miniature) this.add.rectangle(GAME_WIDTH / 2, 66, 370, 100, 0x1a1218, 0.8).setStrokeStyle(1, 0x9c7046);
+
     const job = getJob(this.jobId);
     this.add.text(GAME_WIDTH / 2, 30, `${job?.name ?? 'Heist'} (${this.difficulty})`, {
       fontFamily: 'Georgia, serif', fontSize: '16px', color: '#c4956a',
@@ -197,11 +204,11 @@ export class HeistScene extends Phaser.Scene {
     // Noise meter — fills with each rotation. Visible always so the
     // player can pace their movement. Overflow = caught.
     this.noiseText = this.add.text(GAME_WIDTH / 2, 95, `Noise: 0/${this.noiseBudget}`, {
-      fontFamily: 'Georgia, serif', fontSize: '10px', color: '#aa44aa',
+      fontFamily: 'Georgia, serif', fontSize: '10px', color: this.miniature ? '#f0a0f0' : '#aa44aa',
     }).setOrigin(0.5);
     const barW = 220;
     this.noiseBarBg = this.add.rectangle(GAME_WIDTH / 2, 110, barW, 6, 0x2a2520).setStrokeStyle(1, 0x3a3530);
-    this.noiseBar = this.add.rectangle(GAME_WIDTH / 2 - barW / 2, 110, 0, 6, 0xaa44aa).setOrigin(0, 0.5);
+    this.noiseBar = this.add.rectangle(GAME_WIDTH / 2 - barW / 2, 110, 0, 6, this.miniature ? 0xd868d8 : 0xaa44aa).setOrigin(0, 0.5);
 
     // Alignment indicator at top
     this.add.text(GAME_WIDTH / 2, 122, '\u25BC', {
@@ -211,7 +218,7 @@ export class HeistScene extends Phaser.Scene {
     // Lock body pixel art sprite behind the ring graphics, centered
     // on the lock. Purely decorative — the rings are still drawn as
     // graphics arcs on top (they rotate and change state dynamically).
-    if (this.textures.exists('lock_body')) {
+    if (!this.miniature && this.textures.exists('lock_body')) {
       const lockSpr = this.add.sprite(GAME_WIDTH / 2, 330, 'lock_body');
       lockSpr.texture.setFilter(Phaser.Textures.FilterMode.NEAREST);
       lockSpr.setAlpha(0.35);
@@ -386,7 +393,7 @@ export class HeistScene extends Phaser.Scene {
     if (this.noiseBar) {
       this.noiseBar.width = 220 * pct;
       // Bar reddens as we approach overflow
-      const color = pct > 0.85 ? 0xcc4444 : pct > 0.6 ? 0xdda055 : 0xaa44aa;
+      const color = pct > 0.85 ? 0xcc4444 : pct > 0.6 ? 0xdda055 : this.miniature ? 0xd868d8 : 0xaa44aa;
       this.noiseBar.setFillStyle(color);
       // Audio warning at 60% and 85% thresholds (fires once each)
       if (pct > 0.6 && !this.noiseWarned60) {
@@ -401,7 +408,7 @@ export class HeistScene extends Phaser.Scene {
     }
     if (this.noiseText) {
       this.noiseText.setText(`Noise: ${Math.min(this.noise, this.noiseBudget)}/${this.noiseBudget}`);
-      this.noiseText.setColor(pct > 0.85 ? '#cc6666' : pct > 0.6 ? '#dda055' : '#aa44aa');
+      this.noiseText.setColor(pct > 0.85 ? '#cc6666' : pct > 0.6 ? '#dda055' : this.miniature ? '#f0a0f0' : '#aa44aa');
     }
     if (this.noise >= this.noiseBudget) {
       // Caught — triggered by overflow rather than the timer running out.
@@ -441,6 +448,31 @@ export class HeistScene extends Phaser.Scene {
         const isGap = effective === n;
         const isTrap = rotatedTraps.has(n);
 
+        if (this.miniature) {
+          // The steel teeth are real; only what decides the game is painted,
+          // with a dark edge so it reads the same in light and shadow.
+          if (!isGap && !isTrap) continue;
+          const paint = (width: number, color: number, alpha: number, inset: number) => {
+            this.ringGfx.lineStyle(width, color, alpha);
+            this.ringGfx.beginPath();
+            this.ringGfx.arc(cx, cy, ring.radius, startAngle + inset, endAngle - inset, false);
+            this.ringGfx.strokePath();
+          };
+          const pad = 2 / ring.radius;
+          paint(TOOTH * 2 + 2, 0x140d12, 1, -0.02);
+          if (isGap) {
+            // An opening with a lit rim; it fills with light once it is set.
+            const lit = ring.isSet && !isNative();
+            paint(TOOTH * 2 - 1, lit ? 0xffffff : 0xffd45c, 1, pad * 0.5);
+            paint(TOOTH * 2 - 7, lit ? 0xfff2b0 : 0x5a3414, 1, pad * 0.5 + 3 / ring.radius);
+          } else {
+            paint(TOOTH * 2 - 3, 0xe0383c, 1, pad);
+            // A bar across the trap, so it differs from the gap by shape too.
+            paint(4, 0x3a0c12, 1, pad);
+          }
+          continue;
+        }
+
         if (isGap) {
           // Gap indicator — bright when set, dim when not
           // On native (haptic available): suppress the bright gold
@@ -462,9 +494,11 @@ export class HeistScene extends Phaser.Scene {
     }
 
     // Center keyhole
-    this.ringGfx.fillStyle(0x1a1a1a);
-    this.ringGfx.fillCircle(cx, cy, 20);
-    this.ringGfx.fillStyle(0x2a2a2a);
+    if (!this.miniature) {
+      this.ringGfx.fillStyle(0x1a1a1a);
+      this.ringGfx.fillCircle(cx, cy, 20);
+    }
+    this.ringGfx.fillStyle(this.miniature ? 0x120a10 : 0x2a2a2a);
     this.ringGfx.fillRect(cx - 4, cy - 15, 8, 20);
     this.ringGfx.fillCircle(cx, cy - 15, 6);
   }
