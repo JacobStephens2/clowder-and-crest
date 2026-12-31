@@ -10,6 +10,8 @@ import { openOffers } from '../systems/Workday';
 import type { JobDef } from '../systems/JobBoard';
 import { getCurrentPhase } from '../systems/DayTimer';
 
+import { miniatureOn } from '../world3d/mount';
+import { world3d } from '../world3d/engine';
 import { playSfx } from '../systems/SfxManager';
 import { getReputationRecruitModifier } from '../systems/ReputationSystem';
 import { getAvailableRecruits } from '../systems/CatManager';
@@ -1251,7 +1253,9 @@ export class TownMapScene extends Phaser.Scene {
 
   private enterBuilding(b: BuildingDef): void {
     playSfx('tap', 0.3);
-    if (b.id === 'carpenter') {
+    // In the miniature the carpenter has a workshop: the shop opens from the
+    // bench inside. A cat on its way to a job just gets the shop, as before.
+    if (b.id === 'carpenter' && (getAcceptedJob() || !miniatureOn() || !world3d.available)) {
       eventBus.emit('show-furniture-shop');
     } else if (b.id === 'jobs') {
       eventBus.emit('show-town-overlay');
