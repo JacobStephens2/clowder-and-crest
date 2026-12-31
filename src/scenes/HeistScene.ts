@@ -6,7 +6,7 @@ import { getJob } from '../systems/JobBoard';
 import { playSfx } from '../systems/SfxManager';
 import { haptic, hapticPattern, isNative } from '../systems/NativeFeatures';
 import { showMinigameTutorial } from '../ui/sceneHelpers';
-import { mountStage } from '../world3d/mount';
+import { mountStage, plate } from '../world3d/mount';
 import { TOOTH, heistStage } from '../world3d/stages/heist';
 
 interface Ring {
@@ -174,7 +174,7 @@ export class HeistScene extends Phaser.Scene {
     )) { this.tutorialShowing = true; }
 
     this.miniature = !!mountStage(this, () => heistStage({ x: GAME_WIDTH / 2, y: 330, rings: this.rings }));
-    if (this.miniature) this.add.rectangle(GAME_WIDTH / 2, 66, 370, 100, 0x1a1218, 0.8).setStrokeStyle(1, 0x9c7046);
+    if (this.miniature) plate(this, GAME_WIDTH / 2, 66, 374, 100);
 
     const job = getJob(this.jobId);
     this.add.text(GAME_WIDTH / 2, 30, `${job?.name ?? 'Heist'} (${this.difficulty})`, {

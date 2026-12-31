@@ -7,7 +7,7 @@ import { playSfx } from '../systems/SfxManager';
 import { haptic } from '../systems/NativeFeatures';
 import { createDpad, showMinigameTutorial, attachStandardCleanup } from '../ui/sceneHelpers';
 import type { Stage } from '../world3d/engine';
-import { mountStage } from '../world3d/mount';
+import { mountStage, plate } from '../world3d/mount';
 import { scentStage } from '../world3d/stages/scent';
 import { storyMood } from '../world3d/storyMood';
 
@@ -99,6 +99,7 @@ export class ScentTrailScene extends Phaser.Scene {
     }));
 
     const job = getJob(this.jobId);
+    if (this.stage) plate(this, GAME_WIDTH / 2, 44, 374, 56);
     this.add.text(GAME_WIDTH / 2, 30, `${job?.name ?? 'Scent Trail'} (${this.difficulty})`, {
       fontFamily: 'Georgia, serif', fontSize: '14px', color: '#8b7355',
     }).setOrigin(0.5);

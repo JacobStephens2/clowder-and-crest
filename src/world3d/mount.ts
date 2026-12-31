@@ -24,6 +24,11 @@ function legible(object: Phaser.GameObjects.GameObject): void {
   if (!object.style.strokeThickness) object.setStroke('#140d16', 3);
 }
 
+/** The one dark panel every minigame puts its counters and results on. Add it just before the text it carries. */
+export function plate(scene: Phaser.Scene, x: number, y: number, width: number, height: number): Phaser.GameObjects.Rectangle {
+  return scene.add.rectangle(x, y, width, height, 0x1a1218, 0.8).setStrokeStyle(1, 0x9c7046);
+}
+
 /**
  * Put a 3D stage behind a Phaser scene until that scene shuts down.
  * Returns null when the player or the device wants the flat look, and the

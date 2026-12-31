@@ -7,7 +7,7 @@ import { playSfx } from '../systems/SfxManager';
 import { haptic } from '../systems/NativeFeatures';
 import { showMinigameTutorial, showTutorialOverlay } from '../ui/sceneHelpers';
 import type { Stage } from '../world3d/engine';
-import { mountStage } from '../world3d/mount';
+import { mountStage, plate } from '../world3d/mount';
 import { patrolStage } from '../world3d/stages/patrol';
 import { storyMood } from '../world3d/storyMood';
 
@@ -165,6 +165,7 @@ export class PatrolScene extends Phaser.Scene {
     // report: "I didn't catch how to play the patrol game, and after
     // losing it again I still don't understand." First scene to adopt
     // the pattern; other scenes can copy this 5-line block.
+    if (this.stage) plate(this, GAME_WIDTH / 2, 53, 374, 74);
     const helpBtn = this.add.text(GAME_WIDTH - 24, 30, '?', {
       fontFamily: 'Georgia, serif', fontSize: '18px', color: '#dda055',
       backgroundColor: '#2a2520', padding: { x: 8, y: 2 },
@@ -608,6 +609,7 @@ export class PatrolScene extends Phaser.Scene {
       // the player's score even on a "win".
       const stars = this.lives >= 3 && this.lanternsLost === 0 ? 3
         : this.lives >= 2 && this.lanternsLost <= 2 ? 2 : 1;
+      if (this.stage) plate(this, GAME_WIDTH / 2, GAME_HEIGHT / 2 + 14, 300, 78);
       this.add.text(GAME_WIDTH / 2, GAME_HEIGHT / 2, 'Patrol Complete!', {
         fontFamily: 'Georgia, serif', fontSize: '24px', color: '#c4956a',
       }).setOrigin(0.5);
@@ -627,6 +629,7 @@ export class PatrolScene extends Phaser.Scene {
     } else {
       playSfx('fail');
       haptic.error();
+      if (this.stage) plate(this, GAME_WIDTH / 2, GAME_HEIGHT / 2, 300, 50);
       this.add.text(GAME_WIDTH / 2, GAME_HEIGHT / 2, 'Intruders got through!', {
         fontFamily: 'Georgia, serif', fontSize: '22px', color: '#cc6666',
       }).setOrigin(0.5);

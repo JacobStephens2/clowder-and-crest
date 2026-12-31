@@ -5,7 +5,7 @@ import { getJob } from '../systems/JobBoard';
 import { playSfx } from '../systems/SfxManager';
 import { haptic } from '../systems/NativeFeatures';
 import { showMinigameTutorial } from '../ui/sceneHelpers';
-import { mountStage } from '../world3d/mount';
+import { mountStage, plate } from '../world3d/mount';
 import { nonogramStage } from '../world3d/stages/nonogram';
 
 // Grid sizes per difficulty — multiples of 5 per the genre's UX rule.
@@ -515,7 +515,7 @@ export class NonogramScene extends Phaser.Scene {
       left: this.gridLeft, top: this.gridTop, cell: this.cellSize, gap: CELL_GAP, size: this.gridSize,
       cellAt: (r, c) => this.playerGrid[r][c], solved: () => this.solved,
     }));
-    if (this.miniature) this.add.rectangle(GAME_WIDTH / 2, 50, 270, 70, 0x1a1218, 0.8).setStrokeStyle(1, 0x9c7046);
+    if (this.miniature) plate(this, GAME_WIDTH / 2, 50, 340, 70);
 
     // Job title
     const job = getJob(this.jobId);

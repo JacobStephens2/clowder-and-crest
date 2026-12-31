@@ -7,7 +7,7 @@ import { playSfx } from '../systems/SfxManager';
 import { haptic } from '../systems/NativeFeatures';
 import { createSceneButton, showMinigameTutorial } from '../ui/sceneHelpers';
 import type { Stage } from '../world3d/engine';
-import { mountStage } from '../world3d/mount';
+import { mountStage, plate } from '../world3d/mount';
 import { huntStage } from '../world3d/stages/hunt';
 import { storyMood } from '../world3d/storyMood';
 
@@ -263,6 +263,7 @@ export class HuntScene extends Phaser.Scene {
     }
 
     // Job name
+    if (this.stage) plate(this, GAME_WIDTH / 2, 57, 350, 86);
     this.add.text(GAME_WIDTH / 2, 30, (`${job?.name ?? 'Hunt'} (${this.difficulty})`), {
       fontFamily: 'Georgia, serif', fontSize: '19px', color: '#ffd999', resolution: DPR,
     }).setOrigin(0.5);
