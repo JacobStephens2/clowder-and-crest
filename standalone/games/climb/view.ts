@@ -20,7 +20,7 @@ export const LOOKS: Look[] = [
   { mood: { time: .97, season: 'spring' }, build: 'stone', wall: ['#a498b0', '#b0a0a8'], roof: '#585078', trim: '#d0b060', ledges: [1, 1, 4], moon: [6, 12, 11], back: [], tone: '#4a4688' },
 ];
 /** Stone, timber and tile tops share one bright edge: this line is where paws land. */
-const CREST = '#ffdfa0';
+const CREST = new THREE.Color('#ffdfa0'), FLAME = new THREE.Color('#ffc850'), CORD = new THREE.Color('#fff0c8'), COPING = new THREE.Color('#e8d8c0'), HEMP = new THREE.Color('#c8a878'), BRACKET = new THREE.Color('#524050');
 const TILE = 48;
 /** The cat is drawn a little larger than it is: every brush with danger then looks closer than it was. */
 const SIZE = 1.95;
@@ -60,21 +60,19 @@ export class View {
       // One paving of each kind of ledge, one unit long.
       tile: new Pool(150, k => {
         k.box('roof', '#8c96d8', 1, .5, 1.5, 0, -.52, 0);
-        for (const q of [-.25, .25]) k.cone('flat', '#a4acec', .19, .12, 6, q, -.6, .76, 0, .19);
-        k.box('flat', '#4a4a80', 1, .1, 1.4, 0, -.62, 0);
+        for (const q of [-.25, .25]) k.cone('roof', '#a4acec', .19, .12, 6, q, -.6, .76, 0, .19);
+        k.box('roof', '#4a4a80', 1, .1, 1.4, 0, -.62, 0);
       }, { shadow: true }),
       beam: new Pool(150, k => {
         k.box('plank', '#c89060', 1, .5, 1.4, 0, -.52, 0); k.box('flat', '#8a5a40', 1, .1, 1.3, 0, -.62, 0);
         k.box('flat', '#e8c890', .14, .56, 1.46, 0, -.55, 0);
       }, { shadow: true }),
       sill: new Pool(150, k => {
-        k.box('stone', '#c8c0d4', 1, .5, 1.5, 0, -.52, 0); k.box('flat', '#8f86a4', .8, .22, 1.2, 0, -.74, 0);
-      }, { shadow: true, plain: ['flat', 'plank'] }),
-      crest: new Pool(200, k => k.box('glow', CREST, 1, .1, .1, 0, -.08, .74)),
-      brace: new Pool(120, k => {
-        k.box('flat', '#4a3a4c', .14, .8, .14, 0, -1.3, -.4); k.add('flat', new THREE.BoxGeometry(.11, .95, .11), '#5a4658', Kit.m(0, -.95, 0, -.75));
-      }),
-      lamp: new Pool(40, k => { k.box('flat', '#2c2434', .05, .3, .05, 0, -.3, 0); k.box('flat', '#2c2434', .36, .08, .36, 0, -.34, 0); k.box('glow', '#ffc850', .28, .36, .28, 0, -.7, 0); }),
+        k.box('stone', '#c8c0d4', 1, .5, 1.5, 0, -.52, 0); k.box('stone', '#8f86a4', .8, .22, 1.2, 0, -.74, 0);
+      }, { shadow: true }),
+      // Every plain stick in the town: brackets, ropes and copings.
+      bar: new Pool(420, k => k.box('flat', '#ffffff', 1, 1, 1, 0, -.5, 0)),
+      lamp: new Pool(40, k => { k.box('flat', '#2c2434', .05, .3, .05, 0, -.3, 0); k.box('flat', '#2c2434', .36, .08, .36, 0, -.34, 0); }),
       awning: new Pool(60, k => {
         // Six stripes across a cloth that sags in the middle.
         for (let i = 0; i < 6; i++) {
@@ -84,9 +82,6 @@ export class View {
         }
         for (const a of [-.49, .49]) { k.box('flat', '#ffd070', .035, .5, .14, a, -.42, .7); k.box('flat', '#6a4a40', .03, .9, .1, a, -.9, -.6); }
       }, { shadow: true }),
-      line: new Pool(90, k => {
-        k.box('glow', '#fff0c8', 1, .11, .1, 0, -.1, .1);
-      }),
       cloth: new Pool(70, k => { k.box('flat', '#ffffff', .86, 1.15, .06, 0, -1.25, .1); k.box('flat', '#d8c8e0', .86, .12, .08, 0, -1.25, .1); for (const a of [-.3, .3]) k.box('flat', '#e8b060', .08, .22, .16, a, -.2, .1); }),
       crumble: new Pool(40, k => {
         for (let i = 0; i < 4; i++) { const x = (i + .5) / 4 - .5; k.box('flat', ['#f0d060', '#e0b848', '#f8dc78', '#d8ac40'][i], .2, .3, 1.4, x, -.34 - (i % 2) * .1, 0, 0, 0, (i % 2 ? -1 : 1) * .16); k.box('flat', '#fff6c8', .19, .08, .14, x, -.06 - (i % 2) * .1, .67, 0, 0, (i % 2 ? -1 : 1) * .16); k.box('flat', '#7a5430', .05, .22, 1.42, x + .125, -.5, 0, 0, 0, .3); }
@@ -97,18 +92,16 @@ export class View {
       }, { shadow: true }),
       iron: new Pool(40, k => {
         k.box('flat', '#3a3c58', 1, .34, 1.4, 0, -.36, 0); for (const a of [-.44, 0, .44]) k.box('flat', '#6a70a0', .05, .42, 1.46, a, -.4, 0);
-        k.cone('flat', '#8a90b8', .02, 1.3, 4, .42, 0, -.5, 0, .008); k.ball('glow', '#ffffff', .05, .42, 1.3, -.5);
-        k.box('glow', '#ffffff', 1, .1, .1, 0, -.07, .72);
+        k.cone('flat', '#8a90b8', .02, 1.3, 4, .42, 0, -.5, 0, .008); k.ball('flat', '#ffffff', .05, .42, 1.3, -.5);
       }),
-      block: new Pool(120, k => { k.box('stone', '#b8c0dc', 1, 1, 1.7, 0, -1, 0); for (const a of [-.46, .46]) k.box('flat', '#e4ecff', .08, .46, .1, a, -.96, .83); }, { shadow: true }),
-      cap: new Pool(40, k => { k.box('flat', '#e8d8c0', 1.12, .24, 1.95, 0, -.24, 0); }, { shadow: true }),
+      block: new Pool(120, k => { k.box('stone', '#b8c0dc', 1, 1, 1.7, 0, -1, 0); for (const a of [-.46, .46]) k.box('stone', '#e4ecff', .08, .46, .1, a, -.96, .83); }, { shadow: true }),
       thorn: new Pool(60, k => {
         for (let i = 0; i < 7; i++) { const a = i * 2.4; k.add('flat', new THREE.ConeGeometry(.12, .8, 4), i % 2 ? '#ff4a70' : '#ff90a0', Kit.m(Math.sin(a) * .22, .14 * i, .2 + Math.cos(a) * .25, Math.cos(a) * 1.2, 0, -Math.sin(a) * 1.2)); }
-        k.box('flat', '#a02050', .3, 1, .3, 0, 0, .1); for (const [a, b] of [[.12, .3], [-.14, .75]]) k.ball('glow', '#ff5078', .15, a, b, .5);
+        k.box('flat', '#a02050', .3, 1, .3, 0, 0, .1); for (const [a, b] of [[.12, .3], [-.14, .75]]) k.ball('flat', '#ff5078', .15, a, b, .5);
       }),
       bird: new Pool(40, k => {
         k.add('flat', new THREE.IcosahedronGeometry(.5, 1), '#f4f6ff', new THREE.Matrix4().makeScale(1.7, .72, .9).setPosition(0, -.36, 0));
-        k.ball('flat', '#b8c4f4', .27, .78, .02, 0, 1); k.add('flat', new THREE.ConeGeometry(.08, .26, 4), '#ffb040', Kit.m(1.1, .02, 0, 0, 0, -Math.PI / 2)); k.box('glow', '#fff', .07, .07, .5, .86, .04, 0);
+        k.ball('flat', '#b8c4f4', .27, .78, .02, 0, 1); k.add('flat', new THREE.ConeGeometry(.08, .26, 4), '#ffb040', Kit.m(1.1, .02, 0, 0, 0, -Math.PI / 2)); k.box('flat', '#2a2440', .07, .07, .5, .86, .04, 0);
         k.box('flat', '#c0c8ec', .7, .1, .5, -.95, -.35, 0, 0, 0, .15);
       }),
       wing: new Pool(80, k => { k.box('flat', '#ffffff', .62, .1, 1.1, 0, -.05, .55); k.box('flat', '#98a4e0', .5, .11, .3, -.06, -.055, 1.1); }),
@@ -124,13 +117,12 @@ export class View {
         k.cone('flat', '#f0b840', .92, .34, 12, 0, -.78, 0, 0, .74); k.cone('flat', '#ffcc58', .74, .8, 12, 0, -.44, 0, 0, .42); k.cone('flat', '#ffe08a', .42, .24, 12, 0, .36, 0, 0, .16);
         k.box('flat', '#fff4c0', .1, .7, .1, .36, -.3, .5, 0, 0, .28); k.ball('flat', '#a86a28', .2, 0, -.84, 0, 1); k.cone('flat', '#fff0a8', .95, .1, 12, 0, -.8, 0, 0, .95);
       }),
-      rope: new Pool(30, k => k.box('flat', '#c8a878', .08, 1, .08, 0, -1, 0)),
       fish: new Pool(60, k => {
         k.add('glow', new THREE.IcosahedronGeometry(.34, 1), '#ffb830', new THREE.Matrix4().makeScale(1.35, .78, .5)); k.add('glow', new THREE.ConeGeometry(.28, .42, 4), '#ff8a28', Kit.m(-.6, 0, 0, 0, 0, -Math.PI / 2));
         k.box('glow', '#fff4c0', .34, .1, .3, .02, .08, .08); k.box('glow', '#4a2030', .08, .08, .4, .26, .03, 0);
       }),
       puff: new Pool(120, k => k.add('flat', new THREE.IcosahedronGeometry(1, 1), '#ffffff'), { material: new THREE.MeshBasicMaterial({ color: '#cdbfe6', transparent: true, opacity: .2, depthWrite: false }) }),
-      pot: new Pool(12, k => { k.cone('flat', '#a86058', 1, .9, 10, 0, -.9, 0, 0, .86); k.cone('flat', '#d08070', 1.05, .2, 10, 0, -.1, 0, 0, 1.05); k.cone('glow', '#ff9a50', .7, .05, 10, 0, .08, 0, 0, .7); }),
+      pot: new Pool(12, k => { k.cone('flat', '#a86058', 1, .9, 10, 0, -.9, 0, 0, .86); k.cone('flat', '#d08070', 1.05, .2, 10, 0, -.1, 0, 0, 1.05); k.cone('flat', '#ffb060', .7, .05, 10, 0, .08, 0, 0, .7); }),
     };
     this.sparks = new Sparks();
     this.all = Object.values(this.pools);
@@ -370,6 +362,7 @@ export class View {
     this.follow(x, y, delta, title);
     const low = this.eye - this.tall * .62, high = this.eye + this.tall * .62;
     for (const q of this.all) q.begin();
+    this.sparks.pool.begin();
 
     // ── the climb itself ──
     const lamps: [number, number][] = [];
@@ -408,6 +401,7 @@ export class View {
     // ── the cat ──
     this.hero(x, y, delta, title, celebrate);
     this.sparks.draw(delta);
+    this.sparks.pool.end();
 
     // ── water, bell, light ──
     this.water.visible = g.plan.flow > 0;
@@ -459,9 +453,9 @@ const face = world3d.project(this.moon.position); this.halo.x = face.x / innerWi
         const pool = h < kinds[0] ? p.tile : h < kinds[0] + kinds[1] ? p.beam : p.sill;
         const n = Math.max(1, Math.round(i.w)), w = i.w / n;
         for (let k = 0; k < n; k++) pool.add(x - i.w / 2 + (k + .5) * w, y, 0, w, 1, 1);
-        p.crest.add(x, y, 0, i.w, 1, 1);
-        for (const a of [-1, 1]) p.brace.add(x + a * (i.w / 2 - .5), y, 0);
-        if (id % 2 === 0 || i.w > 5) { const lx = x + (id % 4 ? 1 : -1) * (i.w / 2 - .9); p.lamp.add(lx, y - .5, .35); lamps.push([lx, y - .9]); }
+        this.crest(x, y, 0, i.w);
+        for (const a of [-1, 1]) this.brace(x + a * (i.w / 2 - .5), y);
+        if (id % 2 === 0 || i.w > 5) { const lx = x + (id % 4 ? 1 : -1) * (i.w / 2 - .9); p.lamp.add(lx, y - .5, .35); this.sparks.pool.add(lx, y - 1.02, .35, .28, .36, .28, 0, FLAME); lamps.push([lx, y - .9]); }
         break;
       }
       case 'awning': { const dip = since < .8 ? Math.sin(since * 22) * Math.exp(-since * 6) * .5 : 0; p.awning.add(x, y - dip * .3, 0, i.w, 1 + Math.max(-.6, dip * 1.6), 1); lamps.push([x, y - .8]); break; }
@@ -469,10 +463,10 @@ const face = world3d.project(this.moon.position); this.halo.x = face.x / innerWi
         const on = g.cat.on === id;
         const n = 8;
         const bend = (at: number) => { const u = (at - x) / (i.w / 2); let d = -.16 * (1 - u * u); if (on) d -= .34 * Math.max(0, 1 - Math.abs(at - g.cat.x) / (i.w * .5)); if (since < 1) d += Math.sin(since * 26) * Math.exp(-since * 5) * .4 * (1 - u * u); return d; };
-        for (let k = 0; k < n; k++) { const a = x - i.w / 2 + k * i.w / n, b = a + i.w / n; const ya = y + bend(a) + .1, yb = y + bend(b) + .1; p.line.add((a + b) / 2, (ya + yb) / 2, .1, Math.hypot(b - a, yb - ya) + .03, 1.2, 1.2, Math.atan2(yb - ya, b - a)); }
+        for (let k = 0; k < n; k++) { const a = x - i.w / 2 + k * i.w / n, b = a + i.w / n; const ya = y + bend(a) + .1, yb = y + bend(b) + .1; this.sparks.pool.add((a + b) / 2, (ya + yb) / 2 - .05, .22, Math.hypot(b - a, yb - ya) + .03, .13, .12, Math.atan2(yb - ya, b - a), CORD); }
         const c = Math.floor(i.w / 1.15);
         for (let k = 0; k < c; k++) { const a = x - i.w / 2 + (k + .5) * i.w / c; p.cloth.add(a, y + bend(a) + .02, -.1, 1, .8 + (k * 7 % 4) * .12, 1, Math.sin(t * 1.6 + k + id) * .07, CLOTHS[(k + id) % CLOTHS.length], 0, Math.sin(t * 2 + k * 1.3) * .16 + g.gust() * .1); }
-        for (const a of [-1, 1]) p.rope.add(x + a * i.w / 2, y + .9, -.1, 1.6, 1.4, 1.6);
+        for (const a of [-1, 1]) this.rope(x + a * i.w / 2, y + .9, -.1, .13, 1.4, 0);
         break;
       }
       case 'crumble': {
@@ -482,16 +476,16 @@ const face = world3d.project(this.moon.position); this.halo.x = face.x / innerWi
         else { const f = (age - CRACK) / 60; if (f < 1.2) p.crumble.add(x, y - 18 * f * f, 0, i.w, 1, 1, f * .7); else if (age > CRACK + 122) { const s = Math.min(1, (age - CRACK - 122) / 18); p.crumble.add(x, y, 0, i.w * s, s, s); } }
         break;
       }
-      case 'ice': { const n = Math.max(1, Math.round(i.w / 1.2)); for (let k = 0; k < n; k++) p.ice.add(x - i.w / 2 + (k + .5) * i.w / n, y, 0, i.w / n, 1, 1); for (const a of [-1, 1]) p.brace.add(x + a * (i.w / 2 - .5), y, 0); if (id % 2) lamps.push([x, y - .8]); break; }
+      case 'ice': { const n = Math.max(1, Math.round(i.w / 1.2)); for (let k = 0; k < n; k++) p.ice.add(x - i.w / 2 + (k + .5) * i.w / n, y, 0, i.w / n, 1, 1); for (const a of [-1, 1]) this.brace(x + a * (i.w / 2 - .5), y); if (id % 2) lamps.push([x, y - .8]); break; }
       case 'iron': {
         const q = g.charge(id);
         const hot = q === 2 ? 1 : q * (.5 + .5 * Math.sin(t * (10 + q * 30)));
-        p.iron.add(x, y, 0, i.w, 1, 1, 0, TINT.setRGB(.55 + hot * .7, .6 + hot * .6, .85 + hot * .2));
+        p.iron.add(x, y, 0, i.w, 1, 1, 0, TINT.setRGB(.55 + hot * .7, .6 + hot * .6, .85 + hot * .2)); this.sparks.pool.add(x, y - .02, .72, i.w, .1, .1, 0, TINT);
         if (q > 0 && q < 2 && Math.random() < q * .5) this.sparks.add(x + (Math.random() - .5) * i.w, y + .1, (Math.random() - .5) * 3, 3 + Math.random() * 4, '#bfe4ff', { life: .3, size: .1 });
         if (q === 2) { if (Math.random() < .5) this.flash = Math.max(this.flash, .5); for (let k = 0; k < 6; k++) this.sparks.add(x + i.w * .42 + Math.sin(k * 5 + g.t) * .5, y + 1 + k * 2.2, 0, 0, k % 2 ? '#ffffff' : '#9ad0ff', { life: .09, size: .34, pull: 0, z: .1, long: .7 }); this.sparks.add(x + (Math.random() - .5) * i.w, y + .15, 0, 5, '#fff2a0', { life: .2, size: .2 }); }
         break;
       }
-      case 'block': { const n = Math.max(1, Math.round(i.h)), h = i.h / n; for (let k = 0; k < n; k++) if (y - k * h > low - 2 && y - (k + 1) * h < high + 2) p.block.add(x, y - k * h, 0, i.w, h, 1); p.cap.add(x, y, 0, i.w, 1, 1); p.crest.add(x, y, .24, i.w * 1.12, 1, 1); break; }
+      case 'block': { const n = Math.max(1, Math.round(i.h)), h = i.h / n; for (let k = 0; k < n; k++) if (y - k * h > low - 2 && y - (k + 1) * h < high + 2) p.block.add(x, y - k * h, 0, i.w, h, 1); p.bar.add(x, y - .12, 0, i.w * 1.12, .24, 1.95, 0, COPING); this.crest(x, y, .24, i.w * 1.12); break; }
       case 'thorn': { const across = i.h >= i.w; const n = Math.max(1, Math.round((across ? i.h : i.w) / .9)); for (let k = 0; k < n; k++) p.thorn.add(x, y + k * i.h / n, .4, 1.15, i.h / n, 1.15); break; }
       case 'pigeon': {
         const gone = !g.firm(id), age = (g.t - g.mark[id]) / 60;
@@ -512,7 +506,7 @@ const face = world3d.project(this.moon.position); this.halo.x = face.x / innerWi
         const a = g.swing(id) + (since < 1.4 ? Math.sin(since * 17) * Math.exp(-since * 2.6) * .5 : 0);
         const s = since < .3 ? 1.25 - since : 1;
         p.ring.add(x, y, 0, s, s, s, a);
-        p.rope.add(i.x, i.y, 0, 1.3, i.a - .5, 1.3, g.swing(id));
+        this.rope(i.x, i.y, 0, .1, i.a - .5, g.swing(id));
         lamps.push([x, y]);
         break;
       }
@@ -520,11 +514,20 @@ const face = world3d.project(this.moon.position); this.halo.x = face.x / innerWi
       default:
     }
   }
+  /** The bright edge that says "you can stand here". */
+  private crest(x: number, y: number, z: number, w: number): void { this.sparks.pool.add(x, y - .03, z + .74, w, .1, .1, 0, CREST); }
+  private brace(x: number, y: number): void {
+    this.pools.bar.add(x, y - .9, -.4, .14, .8, .14, 0, BRACKET);
+    this.pools.bar.add(x, y - .95, 0, .11, .95, .11, 0, BRACKET, 0, -.75);
+  }
+  private rope(x: number, y: number, z: number, thick: number, long: number, turn: number): void {
+    this.pools.bar.add(x + Math.sin(turn) * long / 2, y - Math.cos(turn) * long / 2, z, thick, long, thick, turn, HEMP);
+  }
   private bird(x: number, y: number, z: number, beat: number, dir: number, id: number): void {
     const { pools: p, time: t } = this;
     const flap = beat > 5 ? Math.sin(t * beat * 1.6) * .9 : Math.sin(t * 2 + id) * .08 + .1;
     p.bird.add(x, y - .02, z, dir * 1.15, 1.05, 1.15, 0, LIT);
-    p.crest.add(x, y, 0, 1.5, 1, 1);
+    this.crest(x, y, 0, 1.5);
     for (const q of [-1, 1]) p.wing.add(x - dir * .1, y - .25, z + q * .3, 1.4, 1, 1.3 * q, 0, LIT, 0, -q * flap);
   }
 

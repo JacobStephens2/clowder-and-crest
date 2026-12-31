@@ -90,7 +90,8 @@ export class Sparks {
   private readonly live: { x: number; y: number; z: number; vx: number; vy: number; pull: number; drag: number; age: number; life: number; size: number; long: number; tint: THREE.Color; on: boolean }[];
   private next = 0;
   constructor(readonly size = 170) {
-    this.pool = new Pool(size, k => k.box('glow', '#fff', 1, 1, 1, 0, -.5, 0));
+    // The rest of the pool is for the view's own bright sticks: ledge edges, lamps, washing lines.
+    this.pool = new Pool(size + 430, k => k.box('glow', '#fff', 1, 1, 1, 0, -.5, 0));
     this.live = Array.from({ length: size }, () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, pull: 0, drag: 0, age: 0, life: 0, size: 0, long: 1, tint: new THREE.Color(), on: false }));
   }
   add(x: number, y: number, vx: number, vy: number, tint: string, { life = .5, size = .16, pull = 18, drag = 1, z = .7, long = 1 } = {}): void {
@@ -106,7 +107,6 @@ export class Sparks {
     }
   }
   draw(delta: number): void {
-    this.pool.begin();
     for (const p of this.live) {
       if (!p.on) continue;
       p.age += delta;
@@ -118,7 +118,6 @@ export class Sparks {
       const s = p.size * Math.min(1, (1 - p.age / p.life) * 2);
       this.pool.add(p.x, p.y, p.z, s * p.long, s, s, 0, p.tint);
     }
-    this.pool.end();
   }
 }
 
