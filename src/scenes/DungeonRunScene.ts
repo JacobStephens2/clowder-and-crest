@@ -12,6 +12,8 @@ import { playSfx } from '../systems/SfxManager';
 import { haptic } from '../systems/NativeFeatures';
 import type { CatSaveData, SaveData } from '../systems/SaveManager';
 import { showNarrativeOverlay } from '../ui/narrativeOverlay';
+import { mountStage } from '../world3d/mount';
+import { cellarStage } from '../world3d/stages/guild';
 
 // Available minigame types for dungeon floors
 const FLOOR_GAMES = [
@@ -164,6 +166,9 @@ export function pickUpgradeOffer(): UpgradeCard[] {
 }
 
 export class DungeonRunScene extends Phaser.Scene {
+  /** True while the torchlit stair is drawn behind the menus. */
+  private lit = false;
+
   constructor() {
     super({ key: 'DungeonRunScene' });
   }
@@ -173,6 +178,7 @@ export class DungeonRunScene extends Phaser.Scene {
     this.cameras.main.setZoom(DPR);
     this.cameras.main.centerOn(GAME_WIDTH / 2, GAME_HEIGHT / 2);
     this.cameras.main.fadeIn(300, 10, 9, 8);
+    this.lit = !!mountStage(this, cellarStage);
 
     const save = getGameState();
     if (!save || save.chapter < 5) {
@@ -517,7 +523,7 @@ export class DungeonRunScene extends Phaser.Scene {
         playSfx('sparkle', 0.4);
         // Clear the picker UI before chaining
         this.children.removeAll();
-        this.cameras.main.setBackgroundColor('#0a0908');
+        if (!this.lit) this.cameras.main.setBackgroundColor('#0a0908');
         onPicked();
       });
 
