@@ -7,6 +7,9 @@ import { getJob } from '../systems/JobBoard';
 import { haptic } from '../systems/NativeFeatures';
 import { playSfx } from '../systems/SfxManager';
 import { showMinigameTutorial } from '../ui/sceneHelpers';
+import { mountStage } from '../world3d/mount';
+import { storyMood } from '../world3d/storyMood';
+import { puzzleStage } from '../world3d/stages/puzzle';
 
 const GRID_COLOR = 0x2a2520;
 const GRID_LINE_COLOR = 0x3a3530;
@@ -83,16 +86,32 @@ export class PuzzleScene extends Phaser.Scene {
     const offsetX = PUZZLE_OFFSET_X;
     const offsetY = PUZZLE_OFFSET_Y;
 
+    const save = getGameState();
+    const stage = mountStage(this, () => puzzleStage({
+      left: offsetX, top: offsetY, cell: TILE_SIZE, size: GRID_SIZE,
+      exitRow: this.config.exitRow, skin: this.puzzleSkin,
+      mood: save ? storyMood(save, 'Afternoon') : {},
+      blocks: this.config.blocks.map((b, i) => ({
+        horizontal: b.orientation === 'horizontal', length: b.length, target: !!b.isTarget, colour: BLOCK_COLORS[i % BLOCK_COLORS.length],
+      })),
+      where: i => this.blockSprites[i]?.container ?? null,
+    }));
+    if (stage) {
+      // A slate behind the heading: the market is busy and the text must not be.
+      this.add.rectangle(GAME_WIDTH / 2, 55, 316, 72, 0x1a1218, 0.82).setStrokeStyle(1, 0x9c7046);
+    }
+
     const gridBg = this.add.rectangle(
       offsetX + gridPx / 2, offsetY + gridPx / 2,
       gridPx, gridPx, GRID_COLOR
     );
     gridBg.setStrokeStyle(2, GRID_LINE_COLOR);
+    gridBg.setVisible(!stage);
 
     // Grid lines
     const gfx = this.add.graphics();
     gfx.lineStyle(1, GRID_LINE_COLOR, 0.4);
-    for (let i = 1; i < GRID_SIZE; i++) {
+    if (!stage) for (let i = 1; i < GRID_SIZE; i++) {
       gfx.lineBetween(offsetX + i * TILE_SIZE, offsetY, offsetX + i * TILE_SIZE, offsetY + gridPx);
       gfx.lineBetween(offsetX, offsetY + i * TILE_SIZE, offsetX + gridPx, offsetY + i * TILE_SIZE);
     }
@@ -101,7 +120,11 @@ export class PuzzleScene extends Phaser.Scene {
     if (this.config.exitSide === 'right') {
       const ey = offsetY + this.config.exitRow * TILE_SIZE + TILE_SIZE / 2;
       const ex = offsetX + gridPx;
-      this.add.triangle(ex + 12, ey, 0, -10, 0, 10, 16, 0, EXIT_COLOR).setAlpha(0.8);
+      if (!stage) this.add.triangle(ex + 12, ey, 0, -10, 0, 10, 16, 0, EXIT_COLOR).setAlpha(0.8);
+      else {
+        const arrow = this.add.triangle(ex + 16, ey, 0, -13, 0, 13, 18, 0, 0xc8ff9a).setStrokeStyle(2, 0x1d3a18);
+        this.tweens.add({ targets: arrow, x: ex + 21, duration: 700, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+      }
     }
 
     // Create block sprites — each block is a Container holding the rect,
@@ -129,9 +152,14 @@ export class PuzzleScene extends Phaser.Scene {
       const color = block.isTarget ? TARGET_COLOR : BLOCK_COLORS[i % BLOCK_COLORS.length];
       const rect = this.add.rectangle(0, 0, w, h, color);
       rect.setStrokeStyle(1, 0x000000, 0.3);
+      if (stage) {
+        // The 3D cart is the block now; only the cat's keeps a bright outline.
+        rect.setFillStyle(color, 0);
+        rect.setStrokeStyle(2, 0xffe08a, block.isTarget ? 0.95 : 0);
+      }
 
       let overlay: Phaser.GameObjects.Sprite | undefined;
-      if (!block.isTarget) {
+      if (!block.isTarget && !stage) {
         const blockKeys = skinToBlock[this.puzzleSkin] ?? ['block_crate'];
         const blockKey = blockKeys[i % blockKeys.length];
         if (this.textures.exists(blockKey)) {
@@ -155,7 +183,7 @@ export class PuzzleScene extends Phaser.Scene {
         const idleKey = `${this.catBreed}_idle_east`;
         if (this.textures.exists(idleKey)) {
           const catSprite = this.add.sprite(0, 0, idleKey);
-          catSprite.setScale(0.8);
+          catSprite.setScale(stage ? 1.2 : 0.8);
           label.setVisible(false);
           overlay = catSprite;
         }
@@ -169,7 +197,17 @@ export class PuzzleScene extends Phaser.Scene {
       const axisGfx = this.add.graphics();
       const indicatorAlpha = block.isTarget ? 0 : 0.55; // hide on the cat block
       axisGfx.fillStyle(0xffffff, indicatorAlpha);
-      if (block.orientation === 'horizontal') {
+      if (stage && !block.isTarget) {
+        // Bigger outlined chevrons: they have to read over a cart full of goods.
+        axisGfx.fillStyle(0xfff4d8, 1).lineStyle(2, 0x1a1218, 1);
+        for (const s of [-1, 1]) {
+          const tip = s * ((block.orientation === 'horizontal' ? w : h) / 2 - 2);
+          const back = tip - s * 8;
+          const [a, b, c] = block.orientation === 'horizontal'
+            ? [[tip, 0], [back, -7], [back, 7]] : [[0, tip], [-7, back], [7, back]];
+          axisGfx.strokeTriangle(a[0], a[1], b[0], b[1], c[0], c[1]).fillTriangle(a[0], a[1], b[0], b[1], c[0], c[1]);
+        }
+      } else if (block.orientation === 'horizontal') {
         // Left chevron pointing left, right chevron pointing right
         const cx = w / 2 - 5;
         const cy = 0;
