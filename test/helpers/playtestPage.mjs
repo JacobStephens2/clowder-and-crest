@@ -45,3 +45,17 @@ export function countFailedChecks() {
   };
   return () => failed;
 }
+
+/**
+ * npm starts Vite as its own child, so stopping npm leaves Vite holding the
+ * port. Start the server with `detached: true`; this stops the whole group,
+ * even when the test is timed out or interrupted.
+ */
+export function stopServerWithTest(server) {
+  const stop = () => {
+    try { process.kill(-server.pid, 'SIGTERM'); } catch { /* already gone */ }
+  };
+  process.once('exit', stop);
+  process.once('SIGTERM', () => process.exit(143));
+  process.once('SIGINT', () => process.exit(130));
+}

@@ -16,7 +16,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { devServerEnv, stubOutsideServices } from './helpers/playtestPage.mjs';
+import { devServerEnv, stopServerWithTest, stubOutsideServices } from './helpers/playtestPage.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SCREENSHOT_DIR = path.join(__dirname, 'screenshots', 'smoke');
@@ -63,7 +63,9 @@ async function main() {
       stdio: ['ignore', 'pipe', 'pipe'],
       cwd: path.resolve(__dirname, '..'),
       env: devServerEnv(),
+      detached: true,
     });
+    stopServerWithTest(server);
     server.stdout?.on('data', () => {});
     server.stderr?.on('data', () => {});
     await waitForServer(BASE);
@@ -188,10 +190,6 @@ async function main() {
     logResult('Canvas present after reload', reloaded);
   } finally {
     await browser.close();
-    if (server) {
-      server.kill('SIGTERM');
-      await wait(500);
-    }
   }
 
   console.log('\n========== SUMMARY ==========');

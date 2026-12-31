@@ -15,7 +15,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { TUTORIAL_KEYS, countFailedChecks, devServerEnv, stubOutsideServices, waitForTitle } from './helpers/playtestPage.mjs';
+import { TUTORIAL_KEYS, countFailedChecks, devServerEnv, stopServerWithTest, stubOutsideServices, waitForTitle } from './helpers/playtestPage.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -80,7 +80,9 @@ async function main() {
     stdio: ['ignore', 'pipe', 'pipe'],
     cwd: ROOT,
     env: devServerEnv(),
+    detached: true,
   });
+  stopServerWithTest(server);
   server.stdout?.on('data', () => {});
   server.stderr?.on('data', () => {});
   await waitForServer(BASE);
@@ -290,8 +292,6 @@ async function main() {
     await shot(page, 'mid-gameplay');
   } finally {
     await browser.close();
-    server.kill('SIGTERM');
-    await wait(500);
   }
 
   console.log('\n========== SUMMARY ==========');

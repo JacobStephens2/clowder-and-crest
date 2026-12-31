@@ -13,7 +13,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { TUTORIAL_KEYS, devServerEnv, stubOutsideServices, waitForTitle } from './helpers/playtestPage.mjs';
+import { TUTORIAL_KEYS, devServerEnv, stopServerWithTest, stubOutsideServices, waitForTitle } from './helpers/playtestPage.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -110,7 +110,9 @@ async function main() {
       stdio: ['ignore', 'pipe', 'pipe'],
       cwd: ROOT,
       env: devServerEnv(),
+      detached: true,
     });
+    stopServerWithTest(server);
     server.stdout?.on('data', () => {});
     server.stderr?.on('data', () => {});
     await waitForServer(BASE);
@@ -253,10 +255,6 @@ async function main() {
     console.log('\n=== Done ===');
   } finally {
     await browser.close();
-    if (server) {
-      server.kill('SIGTERM');
-      await wait(500);
-    }
   }
 
   console.log(`\nScreenshots: ${SCREENSHOT_DIR}`);
