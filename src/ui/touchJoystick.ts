@@ -104,6 +104,9 @@ export class TouchJoystick {
    *  scene can read the live direction outside the moveTick callback —
    *  used by ChaseScene's pac-man wall-slide fallback. */
   currentDir: { dr: number; dc: number } = { dr: 0, dc: 0 };
+  /** The exact push, right and down, with a length of 0..1. For scenes where
+   *  the cat can walk at any angle instead of from tile to tile. */
+  push: { x: number; y: number } = { x: 0, y: 0 };
   /** True while the player is holding the joystick outside the dead zone. */
   isActive = false;
 
@@ -215,6 +218,7 @@ export class TouchJoystick {
       ? 0
       : (rawForce - DEAD_ZONE_FRACTION) / (1 - DEAD_ZONE_FRACTION);
 
+    this.push = scaledForce > 0 ? { x: dx / dist * scaledForce, y: dy / dist * scaledForce } : { x: 0, y: 0 };
     if (scaledForce > 0) {
       // Angle-based 4-direction snap with 90° equal-area wedges. atan2
       // returns -π to π in screen coords (y-down): right=0, down=π/2,
@@ -265,6 +269,7 @@ export class TouchJoystick {
   private onPointerUp(pointer: Phaser.Input.Pointer): void {
     if (pointer.id !== this.pointerId) return;
     this.pointerId = -1;
+    this.push = { x: 0, y: 0 };
     this.isActive = false;
     this.currentDir = { dr: 0, dc: 0 };
     this.base.setVisible(false);
