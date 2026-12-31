@@ -6,6 +6,10 @@ import { getJob } from '../systems/JobBoard';
 import { playSfx } from '../systems/SfxManager';
 import { haptic } from '../systems/NativeFeatures';
 import { createSceneButton, showMinigameTutorial } from '../ui/sceneHelpers';
+import type { Stage } from '../world3d/engine';
+import { mountStage } from '../world3d/mount';
+import { huntStage } from '../world3d/stages/hunt';
+import { storyMood } from '../world3d/storyMood';
 
 // ── Layout ──
 const FIELD_TOP = 160;
@@ -131,6 +135,8 @@ export class HuntScene extends Phaser.Scene {
   // Combo state — consecutive catches without misses
   private combo = 0;
   private comboMaxBonus = 0;
+  /** The 3D floor behind the game, or null for the flat look. */
+  private stage: Stage | null = null;
 
   constructor() {
     super({ key: 'HuntScene' });
@@ -223,6 +229,17 @@ export class HuntScene extends Phaser.Scene {
     this.cameras.main.setZoom(DPR);
     this.cameras.main.centerOn(GAME_WIDTH / 2, GAME_HEIGHT / 2);
 
+    const job = getJob(this.jobId);
+    this.stage = mountStage(this, () => {
+      const save = getGameState();
+      return huntStage({
+        holes: HOLES,
+        field: { left: FIELD_LEFT, top: FIELD_TOP, right: FIELD_RIGHT, bottom: FIELD_BOTTOM },
+        skin: job?.puzzleSkin,
+        mood: save ? storyMood(save, 'Afternoon') : undefined,
+      });
+    });
+
     // Tutorial on first play.
     //
     // Deliberately minimal per todo/game/What Makes Games Fun.md (Koster):
@@ -246,7 +263,6 @@ export class HuntScene extends Phaser.Scene {
     }
 
     // Job name
-    const job = getJob(this.jobId);
     this.add.text(GAME_WIDTH / 2, 30, (`${job?.name ?? 'Hunt'} (${this.difficulty})`), {
       fontFamily: 'Georgia, serif', fontSize: '19px', color: '#ffd999', resolution: DPR,
     }).setOrigin(0.5);
@@ -292,6 +308,9 @@ export class HuntScene extends Phaser.Scene {
       fieldGfx.fillCircle(gx, gy, 2 + Math.random() * 4);
     }
 
+    // The 3D floor has its own boards; the flat drawing is made but not shown.
+    if (this.stage) fieldGfx.setVisible(false);
+
     // Location label — small banner above the field so the player feels
     // the place change with the job, not just a different name in the
     // job board.
@@ -309,6 +328,7 @@ export class HuntScene extends Phaser.Scene {
           backgroundColor: '#191514', padding: { x: 7, y: 3 },
         }).setOrigin(0.5);
       }
+      if (this.stage) continue; // real holes in the 3D floor
       const holeGfx = this.add.graphics();
       holeGfx.fillStyle(0x111111, 0.8);
       holeGfx.fillEllipse(hole.x, hole.y, HOLE_RADIUS * 2, HOLE_RADIUS * 1.2);
@@ -493,6 +513,11 @@ export class HuntScene extends Phaser.Scene {
       if (isPeek || isDoublePop) {
         ratSprite.setTint(0x8888aa);
         ratSprite.setScale(1.12);
+      }
+      // Dark rats in a dark hole: a pale rim makes them jump out over the 3D floor.
+      if (this.stage && ratSprite.preFX) {
+        ratSprite.preFX.setPadding(6);
+        ratSprite.preFX.addGlow(isPoison ? 0xff5040 : isGolden ? 0xffe890 : isPeek || isDoublePop ? 0xb8c0ff : 0xfff0d8, 3, 0);
       }
       gfx = ratSprite;
     } else {
