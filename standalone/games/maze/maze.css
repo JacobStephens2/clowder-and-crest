@@ -35,3 +35,5 @@ body[data-state=title] .alleys{bottom:auto;left:auto;top:max(12px,env(safe-area-
 @media(max-width:380px){.right{display:none}.left{gap:7px}}
 @media(max-height:460px){.purr{height:22px}.bar{padding:5px 10px}.words{top:16%}.title h1{max-width:none}}
 @media(prefers-reduced-motion:reduce){.purr.full,.tally.pop{animation:none}}
+@media(min-width:1500px) and (min-height:800px){.bar{zoom:1.5}}
+@media(min-width:1200px) and (orientation:landscape){.hint{top:12px}}

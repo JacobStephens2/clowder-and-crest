@@ -347,7 +347,7 @@ export class Picture {
     const above = Math.sin(steep) / (tan * (1 - 2 * (this.safeTop + 4) / vh)) - Math.cos(steep);
     const deep = H + 1.15;
     const middle = H / 2 + .5 - deep * above / (below + above);
-    let back = Math.max(deep * above * below / (below + above), (W + .5) / (2 * tan * vw / vh) + H / 2 * Math.cos(steep));
+    let back = Math.max(deep * above * below / (below + above), (W + 1.3) / (2 * tan * vw / vh) + H / 2 * Math.cos(steep));
     const px = Math.min(64, Math.max(30, Math.min(vw, vh) * .075));
     const limit = vh / (2 * tan * px);
     const seen = Math.min(1, limit / back);
