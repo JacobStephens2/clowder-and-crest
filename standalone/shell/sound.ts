@@ -25,7 +25,7 @@ export class Sound {
     if (!this.quiet.size) void this.ctx.resume().catch(() => undefined);
   }
   /** Each reason to be silent is counted apart, so an advert ending never unmutes a muted player. */
-  hush(reason: 'player' | 'hidden' | 'advert' | 'paused', on: boolean): void {
+  hush(reason: 'player' | 'site' | 'hidden' | 'advert' | 'paused', on: boolean): void {
     if (on) this.quiet.add(reason); else this.quiet.delete(reason);
     this.level();
   }

@@ -5,7 +5,7 @@ import { chooseSite, type Site } from './site';
 import { Sound } from './sound';
 import { Store } from './store';
 
-export interface Result { won: boolean; title: string; stars?: number; lines?: string[]; /** Label of the main button. */ next?: string }
+export interface Result { won: boolean; title: string; stars?: number; lines?: string[]; /** Label of the main button. */ next?: string; /** A rare triumph: a last level, a new cat. */ joy?: boolean }
 export interface Host {
   readonly input: Input;
   readonly sound: Sound;
@@ -72,8 +72,9 @@ export async function launch(def: Definition): Promise<void> {
   const card = make('div', 'card', '', ui);
   card.setAttribute('role', 'dialog');
 
-  const store = new Store(def.id);
+  const store = new Store(def.id, site.storage?.());
   const sound = new Sound(def.sounds, store.get('muted', false));
+  site.onMute?.(on => sound.hush('site', on));
   const input = new Input(surface);
   let state: 'title' | 'play' | 'pause' | 'over' | 'gap' = 'title';
   let rounds = 0;
@@ -108,7 +109,8 @@ export async function launch(def: Definition): Promise<void> {
     over: result => {
       if (state !== 'play') return;
       set('over');
-      if (result.won) site.joy();
+      // Kept for rare moments: sites ask for it not to be fired at every win.
+      if (result.joy) site.joy();
       show(result.title, result.lines ?? [], result.next ?? (result.won ? 'Next' : 'Try again'), () => void go(), result.stars);
     },
   };
