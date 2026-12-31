@@ -494,8 +494,13 @@ function canUseDesk(): boolean {
 }
 
 function refreshDesk(): void {
-  if (!gameState || !wide.matches || !document.body.classList.contains('in-town')) return;
+  if (!gameState || !document.body.classList.contains('in-town')) return;
   const home = document.body.classList.contains('at-home');
+  // A phone has no desk, but a stray who has joined must still leave the 3D street.
+  if (!wide.matches) {
+    if (!home) (game.scene.getScene('TownMapScene') as TownMapScene).refreshStreet();
+    return;
+  }
   renderGuildDesk(gameState, guildWishBanner, home ? selectedRoom : undefined);
   if (!home) (game.scene.getScene('TownMapScene') as TownMapScene).refreshStreet();
 }

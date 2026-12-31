@@ -39,6 +39,10 @@ export interface Stage {
    * the engine's own slower clock would let the two slip against each other.
    */
   driven?: boolean;
+  /** Keep geometry and lamp light when hidden, for a stage that is shown again. */
+  keep?: boolean;
+  /** Where the moon hangs, as parts of the window from its lower left corner. */
+  moon?: { x: number; y: number };
   update?: (seconds: number, delta: number) => void;
   dispose?: () => void;
 }
@@ -180,6 +184,7 @@ class World3D {
     if (!old) return;
     this.scene.remove(old.group);
     old.dispose?.();
+    if (old.keep) return;
     (old.group.userData.glow as { texture: THREE.Texture } | undefined)?.texture.dispose();
     old.group.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh && !m.userData.keep) m.geometry.dispose(); });
   }
@@ -214,6 +219,8 @@ class World3D {
     const u = this.finish!.uniforms;
     u.top.value.copy(L.top); u.mid.value.copy(L.mid); u.bot.value.copy(L.bot); u.fogC.value.copy(L.fog);
     u.night.value = L.night;
+    u.moon.value.x = this.stage?.moon?.x ?? .78;
+    u.moon.value.y = this.stage?.moon?.y ?? .88;
     u.moon.value.z = Math.max(0, (this.mood.time - .6) / .25);
     if (u.moon.value.z > 1) u.moon.value.z = 1;
     u.flakes.value = this.mood.flakes; u.rain.value = this.mood.rain; u.mist.value = this.mood.fog;
