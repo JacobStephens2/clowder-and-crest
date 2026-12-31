@@ -385,7 +385,9 @@ export class PounceScene extends Phaser.Scene {
       // Clean up Matter.js physics bodies — snapshot the array first because
       // matter.world.remove() mutates the live bodies list and would otherwise
       // skip entries as we iterate.
-      const bodies = [...this.matter.world.getAllBodies()];
+      // Phaser usually tears the physics world down before this runs; there is
+      // nothing left to clean then, and touching it would abort the shutdown.
+      const bodies = this.matter.world ? [...this.matter.world.getAllBodies()] : [];
       for (const body of bodies) {
         this.matter.world.remove(body);
       }
