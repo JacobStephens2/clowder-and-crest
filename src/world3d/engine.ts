@@ -112,7 +112,7 @@ class World3D {
   get active(): Stage | null { return this.stage; }
 
   private boot(): boolean {
-    if (this.renderer) return true;
+    if (this.renderer) return !this.renderer.getContext().isContextLost();
     if (this.failed) return false;
     try {
       const canvas = document.createElement('canvas');
@@ -125,7 +125,8 @@ class World3D {
       this.renderer.shadowMap.autoUpdate = false;
       this.canvas = canvas;
       document.body.prepend(canvas);
-      canvas.addEventListener('webglcontextlost', event => { event.preventDefault(); this.hide(); });
+      canvas.addEventListener('webglcontextlost', event => { event.preventDefault(); window.setTimeout(this.renew, 1500); });
+      canvas.addEventListener('webglcontextrestored', () => { this.refreshShadows(); this.wake(); });
     } catch {
       this.failed = true;
       return false;
@@ -153,6 +154,19 @@ class World3D {
     document.addEventListener('visibilitychange', this.wake);
     return true;
   }
+
+  /** The device took the graphics away and never gave them back: carry on with the same stage on a new canvas. */
+  private readonly renew = (): void => {
+    if (!this.renderer?.getContext().isContextLost()) return;
+    this.renderer.dispose();
+    this.canvas?.remove();
+    this.renderer = this.target = undefined;
+    if (!this.boot()) { this.hide(); return; }
+    if (!this.stage) return;
+    this.resize();
+    this.setMood(this.stage.mood);
+    this.wake();
+  };
 
   show(stage: Stage): boolean {
     if (!this.boot()) return false;
