@@ -35,3 +35,6 @@ build/
 
 # Local Obsidian working vault (personal notes, not app content — tracked notes live under todo/)
 ClowderToDo/
+
+# Standalone games built for other sites
+dist-standalone/
