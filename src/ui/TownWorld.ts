@@ -25,7 +25,7 @@ const OPEN_DOORS = ['jobs', 'guildhall'];
 const STROLL = 8.6;
 
 /** Where the cat was left, so coming back out of a door puts it on that doorstep. */
-let left: { save: SaveData; spot: Spot } | null = null;
+let left: { save: SaveData; day: number; spot: Spot } | null = null;
 let greeted = false;
 
 /** The town as the player's story has made it. */
@@ -53,6 +53,7 @@ export class TownWorld {
   private readonly abort = new AbortController();
   private readonly keys = new Set<string>();
   private readonly wide = guildLayout().matches;
+  private readonly visitDay: number;
   private readonly signs: HTMLElement;
   private readonly rand = seeded(17);
   private readonly rats: { x: number; z: number; goal: Spot; rest: number }[] = [];
@@ -76,6 +77,7 @@ export class TownWorld {
   constructor(private readonly town: Town, private readonly save: SaveData, private readonly places: { id: string; name: string }[], private readonly actions: TownActions,
     /** Push of the thumb stick, right and down. */
     private readonly stick: () => { x: number; y: number } = () => ({ x: 0, y: 0 })) {
+    this.visitDay = save.day;
     const jobs = openOffers(save);
     const work = (id: string) => {
       const name = this.name(id);
@@ -116,7 +118,8 @@ export class TownWorld {
       this.rats.push({ ...spot, goal: spot, rest: i });
     }
     this.cast();
-    if (left?.save !== save) left = null;
+    // Start a new day in the square, where the strays are in view.
+    if (left?.save !== save || left.day !== save.day) left = null;
     if (!left) town.lead.facing = 'east';
     town.place(left?.spot ?? SPAWN);
     this.standing = this.doorstep(1.7)?.id ?? '';
@@ -134,7 +137,7 @@ export class TownWorld {
   private name(id: string): string { return this.places.find(b => b.id === id)!.name; }
 
   destroy(): void {
-    left = { save: this.save, spot: { x: this.town.lead.x, z: this.town.lead.z } };
+    left = { save: this.save, day: this.visitDay, spot: { x: this.town.lead.x, z: this.town.lead.z } };
     this.abort.abort();
     this.town.onFrame = undefined;
     this.town.goal(null);
