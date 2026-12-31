@@ -234,6 +234,8 @@ async function main() {
     await wait(500);
     const pursueCheck = await page.evaluate(() => {
       const scene = window.__clowderGame.scene.getScene('StealthScene');
+      // The yard's walls are random; clear them so none can stand in the way.
+      for (const row of scene.grid) row.fill(0);
       // Place a single guard far from the cat, alert it toward the cat
       scene.guards = scene.guards.slice(0, 1);
       const g = scene.guards[0];
