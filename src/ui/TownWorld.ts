@@ -197,7 +197,7 @@ export class TownWorld {
   /** The desks are drawn by other code and come and go, so look again now and then. */
   private measure(): void {
     this.panels = [];
-    for (const el of [this.root.querySelector(this.wide ? '#town-places-list' : '.town-places-open'), this.root.querySelector('.town-places-open'), this.root.querySelector('.street-heading'), this.wide && document.querySelector('.square-note')]) {
+    for (const el of [this.root.querySelector(this.wide ? '#town-places-list' : '.town-places-open'), this.root.querySelector('.town-places-open'), this.root.querySelector('.street-heading'), this.wide && document.querySelector('.square-note'), this.wide && document.querySelector('.square-crew')]) {
       const r = el ? el.getBoundingClientRect() : null;
       if (r?.width) this.panels.push({ x: r.x - 4, y: r.y - 4, w: r.width + 8, h: r.height + 8 });
     }

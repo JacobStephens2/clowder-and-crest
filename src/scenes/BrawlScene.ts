@@ -7,7 +7,7 @@ import { playSfx } from '../systems/SfxManager';
 import { haptic } from '../systems/NativeFeatures';
 import { createDpad, showMinigameTutorial, showSceneOutcomeBanner } from '../ui/sceneHelpers';
 import type { Stage } from '../world3d/engine';
-import { mountStage } from '../world3d/mount';
+import { mountStage, plate } from '../world3d/mount';
 import { brawlStage } from '../world3d/stages/brawl';
 import { storyMood } from '../world3d/storyMood';
 
@@ -200,6 +200,7 @@ export class BrawlScene extends Phaser.Scene {
     }
 
     // Job name
+    if (this.stage) plate(this, GAME_WIDTH / 2, 45, 374, 58);
     this.add.text(GAME_WIDTH / 2, 30, (`${job?.name ?? 'Rat Fight'} (${this.difficulty})`), {
       fontFamily: 'Georgia, serif', fontSize: '16px', color: '#c4956a',
     }).setOrigin(0.5);

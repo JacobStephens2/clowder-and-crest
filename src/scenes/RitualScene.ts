@@ -6,7 +6,7 @@ import { getJob } from '../systems/JobBoard';
 import { playSfx } from '../systems/SfxManager';
 import { haptic } from '../systems/NativeFeatures';
 import { showMinigameTutorial } from '../ui/sceneHelpers';
-import { mountStage } from '../world3d/mount';
+import { mountStage, plate } from '../world3d/mount';
 import { ritualStage } from '../world3d/stages/ritual';
 import { storyMood } from '../world3d/storyMood';
 
@@ -202,6 +202,7 @@ export class RitualScene extends Phaser.Scene {
     )) { this.tutorialShowing = true; }
 
     const job = getJob(this.jobId);
+    if (stage) plate(this, GAME_WIDTH / 2, 49, 374, 66);
     this.add.text(GAME_WIDTH / 2, 30, `${job?.name ?? 'Ritual'} (${this.difficulty})`, {
       fontFamily: 'Georgia, serif', fontSize: '16px', color: '#c4956a',
     }).setOrigin(0.5);
@@ -278,6 +279,7 @@ export class RitualScene extends Phaser.Scene {
     }
 
     // Status text
+    if (stage) plate(this, GAME_WIDTH / 2, altarY + 120, 230, 28);
     this.add.text(GAME_WIDTH / 2, altarY + 120, 'Watch carefully...', {
       fontFamily: 'Georgia, serif', fontSize: '12px', color: '#6b5b3e',
     }).setOrigin(0.5).setName('statusText');

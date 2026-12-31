@@ -7,7 +7,7 @@ import { getJob } from '../systems/JobBoard';
 import { haptic } from '../systems/NativeFeatures';
 import { playSfx } from '../systems/SfxManager';
 import { showMinigameTutorial } from '../ui/sceneHelpers';
-import { mountStage } from '../world3d/mount';
+import { mountStage, plate } from '../world3d/mount';
 import { storyMood } from '../world3d/storyMood';
 import { puzzleStage } from '../world3d/stages/puzzle';
 
@@ -98,7 +98,7 @@ export class PuzzleScene extends Phaser.Scene {
     }));
     if (stage) {
       // A slate behind the heading: the market is busy and the text must not be.
-      this.add.rectangle(GAME_WIDTH / 2, 55, 316, 72, 0x1a1218, 0.82).setStrokeStyle(1, 0x9c7046);
+      plate(this, GAME_WIDTH / 2, 56, 340, 76);
     }
 
     const gridBg = this.add.rectangle(

@@ -7,7 +7,7 @@ import { playSfx } from '../systems/SfxManager';
 import { haptic } from '../systems/NativeFeatures';
 import { createDpad, showMinigameTutorial, attachStandardCleanup } from '../ui/sceneHelpers';
 import type { Stage } from '../world3d/engine';
-import { mountStage } from '../world3d/mount';
+import { mountStage, plate } from '../world3d/mount';
 import { stealthStage } from '../world3d/stages/stealth';
 import { storyMood } from '../world3d/storyMood';
 
@@ -142,6 +142,7 @@ export class StealthScene extends Phaser.Scene {
 
     // Job name
     const job = getJob(this.jobId);
+    if (this.stage) plate(this, GAME_WIDTH / 2, 49, 300, 66);
     this.add.text(GAME_WIDTH / 2, 30, `${job?.name ?? 'Stealth'} (${this.difficulty})`, {
       fontFamily: 'Georgia, serif', fontSize: '16px', color: '#c4956a',
     }).setOrigin(0.5);
@@ -185,6 +186,7 @@ export class StealthScene extends Phaser.Scene {
     });
 
     // Quit
+    if (this.stage) plate(this, GAME_WIDTH - 30, GRID_TOP + GRID_H + 50, 52, 28);
     this.add.text(GAME_WIDTH - 30, GRID_TOP + GRID_H + 50, 'Quit', {
       fontFamily: 'Georgia, serif', fontSize: '12px', color: '#8b7355',
     }).setOrigin(0.5).setInteractive({ useHandCursor: true }).on('pointerdown', () => {

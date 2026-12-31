@@ -6,7 +6,7 @@ import { getJob } from '../systems/JobBoard';
 import { playSfx } from '../systems/SfxManager';
 import { haptic } from '../systems/NativeFeatures';
 import { showMinigameTutorial, attachStandardCleanup } from '../ui/sceneHelpers';
-import { mountStage } from '../world3d/mount';
+import { mountStage, plate } from '../world3d/mount';
 import { storyMood } from '../world3d/storyMood';
 import { driveStage } from '../world3d/props/sideview';
 import { courierStage } from '../world3d/stages/courier';
@@ -253,8 +253,8 @@ export class CourierRunScene extends Phaser.Scene {
     if (stage && built.origin) {
       driveStage(this, stage, built.origin);
       // Dark plates, so the numbers read over bright shop windows.
-      this.add.rectangle(GAME_WIDTH / 2, 58, GAME_WIDTH, 60, 0x140d16, 0.55);
-      this.add.rectangle(GAME_WIDTH / 2 + 5, 218, 320, 60, 0x140d16, 0.72);
+      plate(this, GAME_WIDTH / 2, 52, 374, 72);
+      plate(this, GAME_WIDTH / 2 + 5, 218, 320, 60);
     }
 
     // Tutorial bumped to v2 — the new mechanics (mission, speed ramp,
