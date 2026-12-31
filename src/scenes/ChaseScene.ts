@@ -7,6 +7,8 @@ import { playSfx } from '../systems/SfxManager';
 import { haptic } from '../systems/NativeFeatures';
 import { showMinigameTutorial, showSceneOutcomeBanner } from '../ui/sceneHelpers';
 import { TouchJoystick } from '../ui/touchJoystick';
+import { mountStage } from '../world3d/mount';
+import { chaseStage } from '../world3d/stages/chase';
 
 // ── Maze constants ──
 const COLS = 13;
@@ -275,6 +277,7 @@ export class ChaseScene extends Phaser.Scene {
 
     // Generate maze
     this.grid = generateMaze();
+    const stage = mountStage(this, () => chaseStage({ grid: this.grid, left: MAZE_X, top: MAZE_Y, cell: CELL }));
 
     // Place cat and rat
     this.catPos = { r: 1, c: 1 };
@@ -304,7 +307,7 @@ export class ChaseScene extends Phaser.Scene {
     }).setOrigin(0.5);
 
     // Draw maze
-    this.drawMaze();
+    if (!stage) this.drawMaze();
 
     // Place dots (fish)
     const exclude = new Set([`${this.catPos.r},${this.catPos.c}`, `${this.ratPos.r},${this.ratPos.c}`]);
