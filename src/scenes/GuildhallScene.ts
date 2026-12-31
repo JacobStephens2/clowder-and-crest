@@ -8,6 +8,11 @@ import type { SaveData } from '../systems/SaveManager';
 import { getCurrentFestival, getDailyWish } from '../systems/GameSystems';
 import { getChapterName, getNextChapterHint } from '../systems/ProgressionManager';
 
+import { getCurrentPhase } from '../systems/DayTimer';
+import { mountStage } from '../world3d/mount';
+import type { Stage } from '../world3d/engine';
+import { deskStage, houseStage, type HouseRoom } from '../world3d/stages/guild';
+import { PHASE_LIGHT } from '../world3d/storyMood';
 import { ALL_BREED_IDS } from '../utils/constants';
 const BREEDS_WITH_SPRITES = new Set(ALL_BREED_IDS as readonly string[]);
 const ROOM_WIDTH = 340;
@@ -21,6 +26,8 @@ export class GuildhallScene extends Phaser.Scene {
    *  bubble above its sprite. Null when no wish is active or when the
    *  wish has already been fulfilled. */
   private activeWish: ReturnType<typeof getDailyWish> | null = null;
+  /** The lit house behind the cards, or null for the painted look. */
+  private stage: Stage | null = null;
 
   constructor() {
     super({ key: 'GuildhallScene' });
@@ -52,6 +59,8 @@ export class GuildhallScene extends Phaser.Scene {
     syncLayout();
     layout.addEventListener('change', syncLayout);
     this.events.once('shutdown', () => layout.removeEventListener('change', syncLayout));
+
+    this.stage = this.mountHouse(save, layout);
 
     // Fade in
     this.cameras.main.fadeIn(300, 10, 9, 8);
@@ -100,9 +109,14 @@ export class GuildhallScene extends Phaser.Scene {
     eventBus.emit('show-ui');
     eventBus.emit('set-active-tab', 'guildhall');
 
-    const illustration = this.add.image(GAME_WIDTH / 2, 21, 'scene_town_dusk').setOrigin(0.5, 0);
-    illustration.setAlpha(0.36).setDisplaySize(GAME_WIDTH, 120);
-    this.add.rectangle(GAME_WIDTH / 2, 115, GAME_WIDTH, 55, 0x171316, 0.65);
+    if (this.stage) {
+      // The roof tiles are the backdrop; settle them under the longer hints.
+      this.add.rectangle(GAME_WIDTH / 2, 92, 216, 84, 0x171316, 0.34);
+    } else {
+      const illustration = this.add.image(GAME_WIDTH / 2, 21, 'scene_town_dusk').setOrigin(0.5, 0);
+      illustration.setAlpha(0.36).setDisplaySize(GAME_WIDTH, 120);
+      this.add.rectangle(GAME_WIDTH / 2, 115, GAME_WIDTH, 55, 0x171316, 0.65);
+    }
 
     // Guild name header
     const chapterName = getChapterName(save.chapter);
@@ -218,14 +232,47 @@ export class GuildhallScene extends Phaser.Scene {
       this.add.text(GAME_WIDTH / 2, cellarY, '\u{1F5DD}\u{FE0F} The Cellar — Dungeon Run', {
         fontFamily: 'Georgia, serif', fontSize: '14px', color: '#ebc491',
       }).setOrigin(0.5);
-      cellarBtn.on('pointerover', () => cellarBtn.setFillStyle(0x2a2520));
-      cellarBtn.on('pointerout', () => cellarBtn.setFillStyle(0x1a1818));
+      // The vault itself shows behind its door plate.
+      if (this.stage) cellarBtn.setFillStyle(0x1a1818, 0.62);
+      cellarBtn.on('pointerover', () => cellarBtn.setFillStyle(0x2a2520, this.stage ? 0.62 : 1));
+      cellarBtn.on('pointerout', () => cellarBtn.setFillStyle(0x1a1818, this.stage ? 0.62 : 1));
       cellarBtn.on('pointerdown', () => {
         eventBus.emit('navigate', 'DungeonRunScene');
 
       });
     }
 
+  }
+
+  /** Build the house for the layout that is showing, and again if it changes. */
+  private mountHouse(save: SaveData, layout: MediaQueryList): Stage | null {
+    const rooms: HouseRoom[] = getRooms(save.chapter).map(room => ({
+      id: room.id,
+      kind: room.backdrop,
+      open: save.rooms.some(r => r.id === room.id && r.unlocked),
+      furniture: save.furniture.filter(f => f.room === room.id),
+    }));
+    const time = PHASE_LIGHT[getCurrentPhase()] ?? 0.62;
+    const frame = () => {
+      const r = document.querySelector('.hall-interior')?.getBoundingClientRect();
+      return r?.width && r.height ? r.width / r.height : 2.15;
+    };
+    const desk = layout.matches;
+    const aspect = frame();
+    const stage = mountStage(this, () => desk
+      ? deskStage({ rooms, time, aspect })
+      : houseStage({ rooms, time, cellar: save.chapter >= 5, top: ROOM_START_Y, pitch: ROOM_HEIGHT + ROOM_GAP, cardHeight: ROOM_HEIGHT }));
+    if (!stage) return null;
+    let settle = 0;
+    const refit = () => {
+      clearTimeout(settle);
+      settle = window.setTimeout(() => {
+        if (layout.matches !== desk || (desk && Math.abs(frame() / aspect - 1) > 0.04)) this.scene.restart();
+      }, 180);
+    };
+    window.addEventListener('resize', refit);
+    this.events.once('shutdown', () => { clearTimeout(settle); window.removeEventListener('resize', refit); });
+    return stage;
   }
 
   private drawRooms(save: SaveData): void {
@@ -237,13 +284,17 @@ export class GuildhallScene extends Phaser.Scene {
       const roomData = save.rooms.find((r) => r.id === room.id);
       const unlocked = roomData?.unlocked ?? false;
 
-      this.add.rectangle(cx, y + ROOM_HEIGHT / 2, ROOM_WIDTH, ROOM_HEIGHT, room.floorColor);
+      if (!this.stage) this.add.rectangle(cx, y + ROOM_HEIGHT / 2, ROOM_WIDTH, ROOM_HEIGHT, room.floorColor);
       const backdrop = 'guild_' + room.backdrop;
-      if (this.textures.exists(backdrop)) {
+      if (!this.stage && this.textures.exists(backdrop)) {
         this.add.image(cx, y + ROOM_HEIGHT / 2, backdrop)
           .setDisplaySize(ROOM_WIDTH, ROOM_HEIGHT).setAlpha(unlocked ? 0.92 : 0.32);
       }
-      if (unlocked) {
+      if (unlocked && this.stage) {
+        // Only a name plate and a strip for the cats' names: the rest is room.
+        this.add.rectangle(cx, y + 23, Math.max(172, room.description.length * 5.6 + 22), 40, 0x140e10, 0.74).setStrokeStyle(1, 0x6b5b3e, 0.7);
+        this.add.rectangle(cx, y + ROOM_HEIGHT - 12, ROOM_WIDTH, 24, 0x140e10, 0.6);
+      } else if (unlocked) {
         this.add.rectangle(cx, y + 23, ROOM_WIDTH, 46, 0x140e10, 0.82);
         this.add.rectangle(cx, y + ROOM_HEIGHT - 12, ROOM_WIDTH, 24, 0x140e10, 0.84);
       } else {
@@ -283,12 +334,14 @@ export class GuildhallScene extends Phaser.Scene {
         }).setOrigin(0.5);
 
         // Wall decorations (lantern glow effects)
-        this.drawWallDecor(cx - ROOM_WIDTH / 2 + 20, y + 20);
-        this.drawWallDecor(cx + ROOM_WIDTH / 2 - 20, y + 20);
+        if (!this.stage) {
+          this.drawWallDecor(cx - ROOM_WIDTH / 2 + 20, y + 20);
+          this.drawWallDecor(cx + ROOM_WIDTH / 2 - 20, y + 20);
+        }
 
         // Draw placed furniture
         const placed = save.furniture.filter((f) => f.room === room.id);
-        this.drawFurniture(placed, cx, y + 60, ROOM_WIDTH - 40);
+        if (!this.stage) this.drawFurniture(placed, cx, y + 60, ROOM_WIDTH - 40);
 
         // Draw cats assigned to this room
         const catsForRoom = catsInRoom(save, room.id);
@@ -297,7 +350,7 @@ export class GuildhallScene extends Phaser.Scene {
         }
       } else {
         const feature = room.id === 'kitchen' ? 'stone_hearth' : 'notice_board';
-        this.add.image(cx - 112, y + 72, 'furniture_' + feature).setScale(1.85);
+        if (!this.stage) this.add.image(cx - 112, y + 72, 'furniture_' + feature).setScale(1.85);
         const tx = cx + 41;
         this.add.text(tx, y + 36, room.name, {
           fontFamily: 'Georgia, serif', fontSize: '18px', resolution: DPR, color: '#efd4a6',
