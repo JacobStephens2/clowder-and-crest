@@ -73,12 +73,16 @@ class Rats {
     image.src = ratUrl;
   }
   begin(): void { this.used = 0; }
+  /** How far the camera stands to the side: pictures turn half-way to meet it. */
+  turn = 0;
   add(x: number, y: number, z: number, w: number, h: number, a: number, left: boolean): void {
     if (this.used >= 16) return;
+    const tc = Math.cos(this.turn), ts = Math.sin(this.turn);
     const c = Math.cos(a), s = Math.sin(a), o = this.used++;
     [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]].forEach(([u, v], i) => {
       const px = u * w / 2, py = v * h / 2, k = o * 18 + i * 3;
-      this.at[k] = x + px * c - py * s; this.at[k + 1] = y + px * s + py * c; this.at[k + 2] = z;
+      const X = px * c - py * s;
+      this.at[k] = x + X * tc; this.at[k + 1] = y + px * s + py * c; this.at[k + 2] = z - X * ts;
       this.uv[o * 12 + i * 2] = (left ? u : -u) * .5 + .5; this.uv[o * 12 + i * 2 + 1] = v * .5 + .5;
     });
   }
@@ -127,6 +131,7 @@ export class View {
     let p = this.puppets.get(key);
     if (!p) { p = makeCat(breed, { height }); this.puppets.set(key, p); this.root.add(p.mesh); }
     p.mesh.visible = true;
+    p.mesh.rotation.y = this.turn * .8;
     return p;
   }
   private readonly edged = new WeakSet<THREE.Texture>();
@@ -222,6 +227,7 @@ export class View {
     const w = this.weld;
     const t = this.clock;
     for (const p of this.puppets.values()) p.mesh.visible = false;
+    this.rats.turn = this.turn * .8;
     w.begin(); this.rats.begin(); this.bits.begin(go);
     this.fixtures(round, k, go);
     const flying = round.cats.find(c => c.state !== 'gone')?.thing;
@@ -255,7 +261,7 @@ export class View {
     this.ghosts = this.ghosts.filter(g => g.age < 1.6);
     this.dots(round, go);
     w.end(); this.rats.end(); this.bits.end();
-    this.camera(round, k, delta);
+    this.camera(round, delta);
     if (round.moving || this.ghosts.length) world3d.refreshShadows();
   }
   private fixtures(round: Round, k: number, go: number): void {
@@ -390,28 +396,43 @@ export class View {
     return { left: -1.9, right: right + .7, top: top + .8 };
   }
   private want = { x: 5, y: 3, h: 12 };
-  private camera(round: Round, k: number, delta: number): void {
-    const tall = this.wide < 1;
+  /** 0 on wide screens, 1 on tall ones. */
+  private get tall(): number { return clamp((1.15 - this.wide) / .4, 0, 1); }
+  /**
+   * A tall screen looks along the terrace from beside the rats. The row is
+   * foreshortened that way, so all of it can be drawn a good deal bigger.
+   */
+  private get turn(): number { return mix(.1, .56, this.tall); }
+  private get fov(): number { return mix(26, 38, this.tall); }
+  /** Aim the camera so that [l, r] just fills the width and `top` stays under the bar. */
+  private fit(l: number, r: number, top: number, margin = .96): void {
+    const v = Math.tan(this.fov * Math.PI / 360), q = v * this.wide * margin;
+    const c = Math.cos(this.turn), s = Math.sin(this.turn);
+    const A = q / (c - q * s), B = q / (c + q * s);
+    const floor = mix(-.6, -.24, this.tall), roof = mix(.76, .62, this.tall);
+    // Height is measured where the terrace comes nearest.
+    const near = 1 - B * s * .8;
+    const D = Math.max((r - l) / (A + B), top / (near * v * (roof - floor)));
+    const spare = D * (A + B) - (r - l);
+    this.want.x = l - spare * .4 + A * D;
+    this.want.h = 2 * D * v;
+    this.want.y = -floor * D * v;
+  }
+  private camera(round: Round, delta: number): void {
+    const tall = this.tall > .5;
     const b = this.box ??= this.bounds(round);
     const at = this.want;
-    const fit = (l: number, r: number, foot: number, top: number, head: number) => {
-      // Keep the ground low on wide screens; on tall ones let the wall and the water fill what is left below.
-      const h = Math.max((top - foot) * head, (r - l) / this.wide);
-      at.h = h; at.x = (l + r) / 2;
-      const spare = h - (top - foot);
-      at.y = foot - spare * (tall ? .38 : .3) + h / 2;
-    };
     const cat = round.cats.find(c => c.state !== 'gone')?.thing;
-    if (this.shot === 'title') { fit(b.left - 1, b.right, -1, b.top + (tall ? 0 : 2.5), 1.12); at.x += this.calm ? 0 : Math.sin(this.clock * .25) * .7; }
-    else if (this.shot === 'look') { const l = Math.min(5, b.right - 7); fit(l, b.right + .6, -.8, b.top, 1.12); }
+    if (this.shot === 'title') { this.fit(b.left - 1, b.right, b.top + (tall ? 0 : 2.5)); at.x += this.calm ? 0 : Math.sin(this.clock * .25) * .7; }
+    else if (this.shot === 'look') { this.fit(Math.min(4.6, b.right - 7.5), b.right + .4, b.top); }
     else if (this.shot === 'win' && this.focus) { at.x = this.focus.x; at.y = this.focus.y + .6; at.h = tall ? 13 : 8; }
     else {
-      fit(b.left + (tall ? .55 : 0), b.right - (tall ? .3 : 0), -1, b.top, 1.12);
+      this.fit(b.left + (tall ? .3 : 0), b.right, b.top);
       if (this.shot === 'fly' && cat && cat.x > 2.5) {
         // Close in on the town as the cat arrives.
         const whole = { ...at };
         const l = Math.min(cat.x - 1.6, b.right - 6.2), top = Math.max(b.top - .6, cat.y + 1.2);
-        fit(clamp(l, 0, 7), Math.max(b.right, cat.x + 1.5), -.9, top, 1.06);
+        this.fit(clamp(l, 0, 7), Math.max(b.right, cat.x + 1.5), top);
         const q = clamp((cat.x - 2.5) / 3.5, 0, 1);
         at.x = mix(whole.x, at.x, q); at.y = mix(whole.y, at.y, q); at.h = mix(whole.h, at.h, q);
       }
@@ -428,17 +449,16 @@ export class View {
     this.kick *= Math.exp(-delta * 7);
     const s = this.kick * this.kick * .55, t = this.clock;
     const sx = Math.sin(t * 71) * s, sy = Math.sin(t * 83 + 1) * s;
-    const dist = c.h / 2 / Math.tan(this.lens.fov * Math.PI / 360);
+    const turn = this.turn;
+    this.lens.fov = this.fov;
+    const dist = c.h / 2 / Math.tan(this.fov * Math.PI / 360);
     this.lens.target.set(c.x + sx, c.y + sy, 0);
-    this.lens.position.set(c.x + sx + (tall ? .16 : .05) * dist, c.y + sy + dist * .085, dist * (tall ? .985 : 1));
-    void k;
+    this.lens.position.set(c.x + sx + Math.sin(turn) * dist, c.y + sy + dist * mix(.085, .1, this.tall), Math.cos(turn) * dist);
   }
   private box: { left: number; right: number; top: number } | null = null;
   private snap = true;
   /** Measure the level anew, and jump there when the picture has just changed. */
   reframe(cut: boolean): void { this.box = null; this.snap = cut; }
-  /** How many units one window pixel covers where the game is played. */
-  get perPixel(): number { return this.cam.h / innerHeight; }
   toWorld(x: number, y: number): { x: number; y: number } {
     const ray = world3d.ray(x, y).ray;
     const q = -ray.origin.z / ray.direction.z;

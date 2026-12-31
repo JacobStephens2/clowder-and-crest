@@ -446,6 +446,7 @@ export class Round {
         }
       }
       if (t.fire > 0) this.burn(t);
+      if (t.kind === 'icicle' && t.heat > 0 && --t.heat <= 0) this.loosen(t);
     }
     for (const f of this.flames) {
       if (--f.left < 0) continue;
@@ -578,7 +579,7 @@ export class Round {
       Body.setAngularVelocity(t.body, t.body.angularVelocity + (this.rand() - .5) * .12 * k);
       if (t.kind === 'rat') { if (k > (gentle ? .3 : .2)) this.strike(t, gentle ? 6 : 12, true); }
       else if (t.kind === 'bell') this.ring(t);
-      else if (t.kind !== 'cat') { this.strike(t, harm * k, true); if (!gentle && t.burnFor && t.kind !== 'wood' && t.kind !== 'ice' && t.alive) { t.heat += 100 * k; if (t.heat > 40) this.ignite(t); } }
+      else if (t.kind !== 'cat') { this.strike(t, harm * k, true); if (!gentle && t.burnFor && t.kind !== 'wood' && t.kind !== 'ice' && t.alive) { t.heat += (t.kind === 'keg' ? 500 : 100) * k; if (t.heat > 40) this.ignite(t); } }
     }
   }
   private ring(t: Thing): void {
@@ -592,6 +593,8 @@ export class Round {
     Body.setStatic(t.body, false);
     t.pause = 6;
     this.link('crack', t.x, t.y);
+    // One falling icicle shakes the next: they go down the row like a run of notes.
+    for (const o of this.things) if (o.alive && o.kind === 'icicle' && o.body.isStatic && Math.hypot(o.x - t.x, o.y - t.y) < 2.1) o.heat = 9;
   }
   private swell(): void {
     for (const w of this.waves) {
@@ -628,7 +631,7 @@ export class Round {
       if (t.rat === 'plain') { this.kill(t, false); return true; }
       if (t.rat === 'bucket' && blow < 5) return false;
       if (t.rat === 'king' && blow < 5.5) return false;
-      t.hp -= wild && blow > 10 ? 2 : 1;
+      t.hp -= wild && blow > 10 || blow > 15 ? 2 : 1;
       t.pause = 24;
       if (t.hp <= 0) { this.kill(t, false); return true; }
       if (t.rat === 'bucket') t.rat = 'plain';

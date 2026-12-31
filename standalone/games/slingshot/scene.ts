@@ -125,9 +125,9 @@ export function place(index: number): THREE.Group {
     for (let i = 0; i < 5; i++) near.lampPost(-10 + i * 6, 6, LOW, 3);
     far.rampart(-46, -24, 50, -24, 9, LOW);
     for (const [x, h, r] of [[-22, 15, 2.6], [-8, 12, 2.2], [22, 17, 2.8], [36, 12, 2.2]]) far.tower(x, -25, LOW, r, h, '#5f5a80');
-    far.box('flat', '#9a92aa', 16, 20, 8, 6, LOW, -36); far.gable(16, 8, 5, LOW + 20, '#5f5a80', '#9a92aa');
-    for (let i = 0; i < 6; i++) for (let q = 0; q < 3; q++) far.window(1, 1.7, 0 + i * 2.4, LOW + 10.6 + q * 3, -31.9, 0, far.range(.2, 1.2));
-    for (const a of [-1, 1]) far.put(6 + a * 9, 0, -36, 0, () => far.tower(0, 0, LOW, 2.5, 22, '#6a5575'));
+    far.box('flat', '#9a92aa', 16, 15.4, 8, 6, LOW, -40); far.gable(16, 8, 3.4, LOW + 15.4, '#5f5a80', '#9a92aa');
+    for (let i = 0; i < 6; i++) for (let q = 0; q < 2; q++) far.window(1, 1.7, 0 + i * 2.4, LOW + 9.4 + q * 3, -35.9, 0, far.range(.2, 1.2));
+    for (const a of [-1, 1]) far.put(6 + a * 9, 0, -40, 0, () => far.tower(0, 0, LOW, 2.3, 17, '#6a5575'));
     for (let r = 0; r < 2; r++) for (let x = -52; x < 56; x += far.range(4, 5.4)) farHouse(far, x, LOW - 1 + r, -14 - r * 5, undefined, 1);
   } else {
     land.box('flat', '#6c6a50', 170, 1, 130, 0, LOW - 1.2, -40);
