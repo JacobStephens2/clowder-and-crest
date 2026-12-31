@@ -1477,4 +1477,10 @@ body.on-job #status-bar { display: none !important; }
 #world3d { position: fixed; inset: 0 auto auto 0; z-index: 0; display: none; image-rendering: pixelated; pointer-events: none; }
 body.world3d #world3d { display: block; }
 body.world3d::before { display: none; }
+/* On a phone Chrome took a strip under the top bar for covered and left the game
+   out of it, losing a room's name and its Back button. A layer of its own for the
+   bars cures that. Not wider: it would re-anchor the panels fixed to the window. */
+@media (max-width: 480px) {
+  body.world3d:not(.in-town):not(.title-view) #overlay-layer { will-change: transform; }
+}
 body.world3d #game-wrapper { background: transparent; box-shadow: none; }
