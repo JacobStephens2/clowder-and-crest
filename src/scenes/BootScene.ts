@@ -12,42 +12,22 @@ export class BootScene extends Phaser.Scene {
   }
 
   preload(): void {
-    const { width, height } = this.cameras.main;
-    const barW = width * 0.6;
-    const barH = 20;
-    const barX = (width - barW) / 2;
-    const barY = height / 2;
-
-    const title = this.add.text(width / 2, barY - 40, 'Clowder & Crest', {
-      fontFamily: 'Georgia, serif', fontSize: '20px', color: '#c4956a',
-    }).setOrigin(0.5);
-    const loadText = this.add.text(width / 2, barY + 24, 'Loading...', {
-      fontFamily: 'Georgia, serif', fontSize: '12px', color: '#6b5b3e',
-    }).setOrigin(0.5);
-    const bg = this.add.rectangle(barX + barW / 2, barY, barW, barH, 0x333333);
-    const fill = this.add.rectangle(barX, barY, 0, barH, 0xc4956a);
-    fill.setOrigin(0, 0.5);
-
+    // The HTML loading screen is visible even while the game bundle downloads.
+    const screen = document.getElementById('boot-screen')!;
+    const progress = screen.querySelector('progress')!;
+    const status = screen.querySelector('p')!;
+    let failures = 0;
+    this.load.on('loaderror', () => { failures++; });
     this.load.on('progress', (value: number) => {
-      fill.width = barW * value;
-      loadText.setText(`Loading... ${Math.round(value * 100)}%`);
+      const percent = Math.floor(value * 100);
+      if (progress.hasAttribute('value') && progress.value === percent) return;
+      progress.value = percent;
+      status.textContent = percent === 100 ? 'Starting game…' : `Loading game… ${percent}%`;
     });
-
-    this.load.on('complete', () => {
-      bg.destroy();
-      fill.destroy();
-      title.destroy();
-      loadText.destroy();
+    this.load.once('complete', () => {
+      if (failures) status.textContent = `Starting game… (${failures} asset${failures === 1 ? '' : 's'} unavailable)`;
     });
-
-    // Handle load errors gracefully — skip missing assets
-    let failCount = 0;
-    this.load.on('loaderror', (file: { key: string }) => {
-      failCount++;
-      if (failCount <= 3) {
-        loadText.setText(`Loading... (${failCount} asset${failCount > 1 ? 's' : ''} unavailable)`);
-      }
-    });
+    this.events.once('shutdown', () => screen.remove());
 
     // Load cat sprites
     for (const breed of BREEDS_WITH_SPRITES) {

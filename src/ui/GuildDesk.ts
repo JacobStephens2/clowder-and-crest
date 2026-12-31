@@ -127,7 +127,7 @@ function rosterHtml(save: SaveData, selectedRoom?: string): string {
     return `<section class="hall-crew square-crew">
       ${strip}<div class="hall-wish"></div>
       ${save.cats.length === 1 ? `<div class="street-guide">
-        <b>Click a stray to meet them</b><span>Arrow keys to walk · Enter to visit</span>
+        <b>Click a stray to meet them</b><span>WASD or arrows to walk · Enter to visit</span>
       </div>` : ''}
       <button class="desk-action" data-desk="end">End day</button>
     </section>`;

@@ -57,9 +57,31 @@ html, body {
   pointer-events: auto;
 }
 
+#boot-screen {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 16px;
+  background: #1c1b19;
+  color: var(--paper);
+}
+
+#boot-screen h1 {
+  font-size: 26px;
+  color: var(--gilt);
+}
+
+#boot-progress {
+  width: min(64vw, 248px);
+  height: 14px;
+  accent-color: var(--gilt);
+}
+
 /* Status Bar */
 #status-bar {
-  display: flex;
+  display: none;
   justify-content: space-between;
   align-items: center;
   padding: 8px 16px;
@@ -97,7 +119,7 @@ html, body {
   bottom: 0;
   left: 0;
   right: 0;
-  display: flex;
+  display: none;
   background: rgba(26, 24, 20, 0.95);
   border-top: 1px solid #3a3530;
   height: 64px;

@@ -707,7 +707,7 @@ export class TownMapScene extends Phaser.Scene {
       }).setOrigin(0.5);
     text(195, 641, this.sys.game.device.input.touch
       ? 'Tap to visit a building or drag below to walk'
-      : 'Click to visit  ·  Arrow keys to walk  ·  Enter to visit', 13);
+      : 'WASD or arrows to walk  ·  Click or Enter to visit', 13);
     if (recruits.length === 0) return;
     text(195, 528, 'Meet the strays', 19);
 
@@ -904,7 +904,12 @@ export class TownMapScene extends Phaser.Scene {
     if (this.input.keyboard) {
       this.input.keyboard.on('keydown', (e: KeyboardEvent) => {
         if (!this.input.enabled || this.visiting || this.walkingToBuilding || document.body.classList.contains('desk-blocked') ||
-            (e.target instanceof HTMLElement && e.target.closest('input, textarea, button'))) return;
+            e.metaKey || e.ctrlKey || e.altKey ||
+            (e.target instanceof HTMLElement && e.target.closest('input, textarea, select, [contenteditable]'))) return;
+        if (e.target instanceof HTMLButtonElement) {
+          if (!/^(ArrowUp|ArrowDown|ArrowLeft|ArrowRight|[wasd])$/i.test(e.key)) return;
+          e.target.blur();
+        }
         switch (e.key) {
           case 'ArrowUp': case 'w': case 'W': this.movePlayer(0, -1); break;
           case 'ArrowDown': case 's': case 'S': this.movePlayer(0, 1); break;

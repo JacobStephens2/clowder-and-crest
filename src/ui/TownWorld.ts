@@ -12,6 +12,7 @@ import { seeded } from '../world3d/materials';
 import { storyMood } from '../world3d/storyMood';
 import { FRIEND_SPOTS, MERCHANT_SPOT, openTown, PLACES, SPAWN, STRAY_SPOTS, Town, type Place, type Spot } from '../world3d/town';
 import { guildLayout } from './Guildhall';
+import { TownKeys } from './TownKeys';
 
 interface Walk { way: Spot[]; pace: number; then?: () => void; job?: boolean }
 interface TownActions {
@@ -51,7 +52,7 @@ export class TownWorld {
   private readonly root = document.getElementById('town-street')!;
   private readonly reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
   private readonly abort = new AbortController();
-  private readonly keys = new Set<string>();
+  private readonly keys = new TownKeys(this.abort.signal);
   private readonly wide = guildLayout().matches;
   private readonly visitDay: number;
   private readonly signs: HTMLElement;
@@ -130,8 +131,6 @@ export class TownWorld {
     const { signal } = this.abort;
     this.root.addEventListener('click', this.click, { signal });
     window.addEventListener('keydown', this.key, { signal });
-    window.addEventListener('keyup', this.release, { signal });
-    window.addEventListener('blur', () => this.keys.clear(), { signal });
   }
 
   private name(id: string): string { return this.places.find(b => b.id === id)!.name; }
@@ -289,13 +288,12 @@ export class TownWorld {
       event.preventDefault();
       if (this.target) this.reset();
       if (event.target instanceof HTMLButtonElement) event.target.blur();
-      this.keys.add(key);
+      this.keys.press(key);
     } else if ((key === 'enter' || key === ' ') && !(event.target instanceof HTMLButtonElement) && !event.repeat) {
       event.preventDefault();
       this.visit(this.closest().id);
     }
   };
-  private release = (event: KeyboardEvent): void => { this.keys.delete(event.key.toLowerCase()); };
 
   private distance(p: Place): number { return Math.hypot(p.door.x - this.town.lead.x, p.door.z - this.town.lead.z); }
   private closest(): Place { return PLACES.reduce((best, p) => this.distance(p) < this.distance(best) ? p : best); }
@@ -324,7 +322,7 @@ export class TownWorld {
     this.tellTime(step);
     if (this.target?.job && isPaused()) { this.rest(); return; }
     if (this.root.inert && !this.target?.job) {
-      if (this.keys.size || this.target || this.nearby) this.reset();
+      if (this.keys.active || this.target || this.nearby) this.reset();
       this.rest();
       return;
     }
@@ -354,10 +352,10 @@ export class TownWorld {
       }
       return;
     }
-    const down = (arrow: string, key: string) => Number(this.keys.has(arrow) || this.keys.has(key));
+    const pushKeys = this.keys.read();
     const thumb = this.stick();
-    let right = down('arrowright', 'd') - down('arrowleft', 'a') + thumb.x;
-    let up = down('arrowup', 'w') - down('arrowdown', 's') - thumb.y;
+    let right = pushKeys.x + thumb.x;
+    let up = -pushKeys.y - thumb.y;
     const push = Math.hypot(right, up);
     if (push < .05) { this.rest(); return; }
     if (push > 1) { right /= push; up /= push; }

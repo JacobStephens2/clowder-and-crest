@@ -7,6 +7,7 @@ import { openOffers, readyCats } from '../systems/Workday';
 import { destination } from '../systems/Approaches';
 import { eventBus } from '../utils/events';
 import { clamp, esc } from '../utils/helpers';
+import { TownKeys } from './TownKeys';
 
 // Locations along the street, in percentages of the visible map. A sign in
 // the upper row leads down a side street rather than into a storefront.
@@ -31,7 +32,7 @@ export class TownStreet {
   private readonly reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
   private readonly pos: Point = { x: 21, y: 87 };
   private readonly abort = new AbortController();
-  private readonly keys = new Set<string>();
+  private readonly keys = new TownKeys(this.abort.signal);
   private target?: Walk;
   private lead!: CatSaveData;
   private player!: HTMLElement;
@@ -71,8 +72,6 @@ export class TownStreet {
     const { signal } = this.abort;
     this.root.addEventListener('click', this.click, { signal });
     window.addEventListener('keydown', this.key, { signal });
-    window.addEventListener('keyup', this.release, { signal });
-    window.addEventListener('blur', () => this.keys.clear(), { signal });
   }
 
   destroy() {
@@ -159,13 +158,12 @@ export class TownStreet {
       event.preventDefault();
       if (this.target) this.reset();
       if (event.target instanceof HTMLButtonElement) event.target.blur();
-      this.keys.add(key);
+      this.keys.press(key);
     } else if ((key === 'enter' || key === ' ') && !(event.target instanceof HTMLButtonElement) && !event.repeat) {
       event.preventDefault();
       this.visit(this.nearestDoor());
     }
   };
-  private release = (event: KeyboardEvent) => { this.keys.delete(event.key.toLowerCase()); };
 
   private nearestDoor(): string {
     return Object.keys(doors).reduce((best, id) =>
@@ -191,7 +189,7 @@ export class TownStreet {
     }
     if (this.target?.job && isPaused()) return;
     if (this.root.inert && !this.target?.job) {
-      if (this.keys.size || this.target || this.nearby) { this.reset(); this.paint(false); }
+      if (this.keys.active || this.target || this.nearby) { this.reset(); this.paint(false); }
       return;
     }
     const step = Math.min(delta, 50) / 1000;
@@ -208,10 +206,10 @@ export class TownStreet {
         goal.then?.();
         return;
       }
-    } else if (this.keys.size) {
-      const down = (arrow: string, key: string) => Number(this.keys.has(arrow) || this.keys.has(key));
-      this.pos.x = clamp(x + (down('arrowright','d') - down('arrowleft','a')) * 30 * step, 5, 95);
-      this.pos.y = clamp(y + (down('arrowdown','s') - down('arrowup','w')) * 22 * step, 76, 89);
+    } else if (this.keys.active) {
+      const push = this.keys.read();
+      this.pos.x = clamp(x + push.x * 30 * step, 5, 95);
+      this.pos.y = clamp(y + push.y * 22 * step, 76, 89);
       this.highlightDoor();
     }
     const moving = this.pos.x !== x || this.pos.y !== y;

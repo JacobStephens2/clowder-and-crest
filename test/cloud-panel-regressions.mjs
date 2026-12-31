@@ -149,7 +149,7 @@ async function openTitlePicker(title = 'Choose a Save', y = 470) {
   await page.unroute(`${origin}/`);
   await page.route('https://analytics.stephens.page/**', (route) => route.fulfill({ status: 204 }));
   await page.reload();
-  await page.locator('#bottom-bar').waitFor({ state: 'hidden', timeout: 12000 });
+  await page.locator('#boot-screen').waitFor({ state: 'detached', timeout: 12000 });
   await page.waitForFunction(async () => {
     if (!window.__clowderGame?.scene.isActive('TitleScene')) return false;
     const Cloud = await import('/src/systems/CloudSync.ts');
