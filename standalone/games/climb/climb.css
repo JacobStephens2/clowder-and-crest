@@ -1,3 +1,4 @@
+.ui .hint{bottom:auto;top:max(64px,13%)}
 .track{position:absolute;left:calc(env(safe-area-inset-left) + 9px);top:25%;bottom:16%;width:8px;border-radius:4px;background:#150c26a0;box-shadow:0 0 0 2px #fdeed240;pointer-events:none}
 .track i{position:absolute;left:0;right:0;bottom:0;border-radius:4px;background:#48c8d8}
 .track b{position:absolute;left:-5px;width:18px;height:18px;margin-bottom:-9px;border-radius:50%;background:#ffe3a0;box-shadow:0 0 0 3px #7a2f2c}
@@ -16,3 +17,4 @@ body:not([data-state=play]) .track{visibility:hidden}
 .cats .now{box-shadow:inset 0 0 0 3px #ffd98a;background:#3f7a58}.cats img{width:102px;height:76px;object-fit:cover;object-position:50% 60%;image-rendering:pixelated}
 .cats button:disabled img{filter:brightness(0) opacity(.6)}.cats strong{font-size:20px;color:#ffe3a0}
 @media(max-height:460px){.track{top:27%;bottom:12%}}
+@media(max-height:460px){.cats{grid-template-columns:repeat(6,1fr);gap:6px}.cats button{min-height:120px;font-size:14px;padding:4px}.cats img{width:80px;height:56px}}

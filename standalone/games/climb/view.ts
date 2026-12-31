@@ -22,6 +22,8 @@ export const LOOKS: Look[] = [
 /** Stone, timber and tile tops share one bright edge: this line is where paws land. */
 const CREST = '#ffdfa0';
 const TILE = 48;
+/** The cat is drawn a little larger than it is: every brush with danger then looks closer than it was. */
+const SIZE = 1.95;
 const FOV = 26;
 
 export class View {
@@ -170,6 +172,8 @@ export class View {
       if (r > 2 && r < 6 && Math.abs(x + 13) < 6) continue;
       house(out, x, 0, -30 - r * 7.5, out.pick([1, 2, 2, 3]));
     }
+    // The town lies on a hill: two streets lower down, seen on the way up.
+    for (const [y, z] of [[-10, -24], [-21, -22.5]]) for (let x = -34; x < 34; x += out.range(4.8, 6.4)) house(out, x, y, z, out.pick([1, 2, 2]), 11);
     // The cathedral, far off.
     out.put(-13, 0, -60, 0, () => {
       out.box('stone', '#a498b0', 16, 12, 6, 8, 0, -2); out.gable(16, 6, 5, 12, '#5f5a80', '#a498b0');
@@ -215,8 +219,8 @@ export class View {
     for (const s of [-1, 1]) {
       // The corner the cat can cling to: pale dressed stone.
       const q = s < 0 ? 0 : 1;
-      k.box('stone', '#a79ab4', 1.5, TILE, 3.4, s * (FIELD + .75), 0, -.5);
-      for (let y = 0; y < TILE; y += 2) k.box('flat', y % 4 ? '#d8cce0' : '#c4b6d0', y % 4 ? .7 : 1.1, .95, 3.6, s * (FIELD - .02 + (y % 4 ? .35 : .55)), y + .5, -.5);
+      k.box('stone', '#a79ab4', 1.5, TILE, 3.4, s * (FIELD + .75), 0, -1.1);
+      for (let y = 0; y < TILE; y += 2) k.box('flat', y % 4 ? '#d8cce0' : '#c4b6d0', y % 4 ? .7 : 1.1, .95, 3.6, s * (FIELD - .02 + (y % 4 ? .35 : .55)), y + .5, -1.1);
       for (let f = 0; f < TILE / 4; f++) {
         const y = f * 4;
         const x = s * (FIELD + 4.1);
@@ -286,7 +290,7 @@ export class View {
     p.crown.position.y = this.top;
     this.bell.position.set(0, this.top + 7.8, -.6);
     this.woke = 0; this.flash = 0; this.swing = 0; this.squash = 0; this.spin = 0; this.trail = 0;
-    this.anchor = 0; this.bounced.clear();
+    this.anchor = 0; this.bounced.clear(); this.trailDog.clear();
     if (!keepEye) this.eye = this.rest();
     this.setMood(look.mood);
     for (const [b, a] of this.actors) a.cat.mesh.visible = b === climb.breed;
@@ -304,11 +308,11 @@ export class View {
   private actor(breed: Breed) {
     let a = this.actors.get(breed);
     if (!a) {
-      const made = cat(breed, { height: 1.72 });
+      const made = cat(breed, { height: SIZE });
       const pivot = made.mesh.children[0];
       const picture = pivot.children[0] as THREE.Mesh;
       // A pale rim keeps every cat readable in front of every wall.
-      const rim = new THREE.Mesh(new THREE.PlaneGeometry(1.72 * 1.5, 1.72 * 1.5), new THREE.ShaderMaterial({
+      const rim = new THREE.Mesh(new THREE.PlaneGeometry(SIZE * 1.5, SIZE * 1.5), new THREE.ShaderMaterial({
         uniforms: { map: { value: null }, tint: { value: new THREE.Color('#fff0cc') } }, vertexShader: 'varying vec2 u;void main(){u=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
         fragmentShader: 'varying vec2 u;uniform sampler2D map;uniform vec3 tint;void main(){vec2 p=vec2(1.1/68.,0.);float a=max(max(texture2D(map,u+p).a,texture2D(map,u-p).a),max(texture2D(map,u+p.yx).a,texture2D(map,u-p.yx).a));if(a<.5)discard;gl_FragColor=vec4(tint,1.);}',
       }));
@@ -324,13 +328,13 @@ export class View {
 
   resize(w: number, h: number): void {
     const aspect = w / h;
-    this.tall = Math.max(13.8, (FIELD * 2 + 1.1) / aspect);
+    this.tall = Math.max(12.8, (FIELD * 2 + 1.1) / aspect);
     this.dist = this.tall / 2 / Math.tan(FOV * Math.PI / 360);
     this.stage.shadow!.size = Math.max(16, this.tall * .75);
     this.shadowAt = -99;
   }
   /** Where the middle of the picture is while the cat waits at the bottom. */
-  private rest(): number { return Math.max(this.tall * .36, 4.4); }
+  private rest(): number { return this.tall * (this.tall > 17 ? .36 : .27); }
   get visible(): number { return this.tall; }
 
   // ── what happens, felt ──
@@ -346,6 +350,7 @@ export class View {
       case 'super': s.burst(26, e.x, e.y + .2, 11, ['#ffe070', '#ff7050', '#fff4d8'], { life: .6, size: .22, drag: 2 }); this.kick = -.5; // falls through
       case 'bounce': this.squash = .5; this.spin = 1; this.bounced.set(e.id, this.time); s.burst(10, e.x, e.y + .2, 6, ['#fff2d8', '#ff8070'], { life: .4, size: .17 }); this.kick -= .25; break;
       case 'ring': this.squash = .45; this.spin = 1; this.bounced.set(e.id, this.time); s.burst(18, this.climb.x(e.id), this.climb.y(e.id), 9, ['#ffe890', '#ffb840', '#ffffff'], { life: .5, size: .18, pull: 5, drag: 2 }); this.kick -= .3; this.woke = Math.max(this.woke, .25); break;
+      case 'flail': this.squash = .14; s.burst(4, e.x, e.y + .2, 2, ['#a898c8'], { life: .25, size: .1, pull: 0 }); break;
       case 'fish': s.burst(14, e.x, e.y, 7, ['#ffd850', '#fff6c8', '#ff9a38'], { life: .5, size: .17, pull: 6, drag: 2 }); break;
       case 'bump': this.squash = -.4; this.spin = 2; this.kickX = -c.dir * .7; this.kick = .3; s.burst(16, e.x, e.y + .5, 8, ['#ff6a80', '#ffd0a0', '#ffffff'], { life: .45, size: .2 }); break;
       case 'zap': this.flash = 1; s.burst(26, e.x, e.y + .4, 12, ['#ffffff', '#a8d8ff', '#ffe870'], { life: .35, size: .18, drag: 3, pull: 0 }); break;
@@ -415,7 +420,7 @@ export class View {
     this.woke = g.state === 'won' ? Math.min(3, this.woke + delta * .8) : Math.max(0, this.woke - delta * .3);
     shared.lit.value = this.lit * (g.plan.top ? .72 : .9) + this.woke * .62 + this.flash * .3;
     lamps.sort((a, b) => Math.abs(a[1] - this.eye) - Math.abs(b[1] - this.eye));
-    this.flames[0].position.set(x, y + 1, 1.8); this.flames[0].power = .95; this.flames[0].radius = 4.4;
+    this.flames[0].position.set(x, y + 1, 1.8); this.flames[0].power = 1.7; this.flames[0].radius = 4;
     const f1 = this.flames[1];
     f1.position.set(0, this.top + 5.5, 1.6); f1.radius = 11; f1.power = this.top ? 1.4 + this.woke * 1.4 : 0;
     for (let i = 2; i < 10; i++) { const l = lamps[i - 2]; if (l) this.flames[i].position.set(l[0], l[1], .7); else this.flames[i].position.y = -999; }
@@ -433,7 +438,7 @@ export class View {
     // Far off and always in view, like a real moon.
     const [mx, my] = this.place!.look.moon;
     const wide = Math.min(1, this.tall * innerWidth / innerHeight / 27);
-    this.moon.position.set(mx * (wide < .75 ? .8 : 1), this.eye + my * (wide < .75 ? 1.3 : 1) - 9, -100);
+    this.moon.position.set(mx * (wide < .75 ? .8 : 1), this.eye + my * (wide < .75 ? 1.3 : 1) - (wide < .75 ? 9 : 5), -100);
     this.moon.scale.setScalar(this.place!.look.moon[2]);
 const face = world3d.project(this.moon.position); this.halo.x = face.x / innerWidth; this.halo.y = 1 - face.y / innerHeight;
 
@@ -531,7 +536,7 @@ const face = world3d.project(this.moon.position); this.halo.x = face.x / innerWi
     const side = c.dir > 0 ? 'east' : 'west';
     const riding = c.on >= 0 && ['pigeon', 'arm'].includes(g.plan.items[c.on].kind);
     let tilt = 0;
-    if (celebrate > .9) a.cat.pose('sit', 'south', delta);
+    if (celebrate > 0 && c.on >= 0) a.cat.pose('sit', 'south', delta);
     else if (c.wall) a.cat.pose(c.vy > 1 ? 'walk' : 'stand', c.wall > 0 ? 'east' : 'west', delta, 16);
     else if (c.on >= 0) a.cat.pose(c.vx && !c.dazed ? 'walk' : 'stand', side, delta, 15);
     else a.cat.pose('walk', side, delta, 5);
@@ -547,7 +552,7 @@ const face = world3d.project(this.moon.position); this.halo.x = face.x / innerWi
     const tallness = 1 + s, wide = 1 - s * .6;
     mesh.scale.set(c.wall ? tallness : wide, c.wall ? wide : tallness, 1);
     // On a wall the paws touch the stone and the body lies along it.
-    mesh.position.set(c.wall ? x + c.wall * .42 : x, c.wall ? y + .62 : y, .75);
+    mesh.position.set(c.wall ? x + c.wall * .42 : x, c.wall ? y + .62 : y, .95);
     if (c.wall) { const off = a.cat.mesh.children[0].position.y; mesh.position.x -= c.wall * off; mesh.position.y -= off * .8; }
     const blink = c.safe > 0 && Math.floor(this.time * 14) % 2 === 0;
     a.picture.visible = !blink;

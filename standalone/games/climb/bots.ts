@@ -1,11 +1,11 @@
 /**
- * Bots with human hands. Run: npx tsx bots.ts pieces|climbs|hands|cats|endless
+ * Bots with human hands. Run: npx tsx bots.ts pieces|fish|climbs|hands|cats|endless|pars
  *   pieces  every piece, as made and mirrored, must be climbable with wide windows
  *   climbs  every climb, played by a good, an ordinary and a careless player
  *   hands   late and early presses: is a leap ever lost?
  */
 import { random, type Random } from '../../shell/random';
-import { BREEDS, Climb, type Breed } from './rules';
+import { BREEDS, Climb, item, type Breed, type Item, type Plan } from './rules';
 import { build, CLIMBS, climb, endless, PIECES } from './climbs';
 import { play, settled, think, type Move } from './think';
 
@@ -28,7 +28,7 @@ function windows(start: Climb, path: Move[]): number[] {
 
 /** Someone real: sees, needs time, aims at the middle, misses a little, and saves a bad leap with a second one. */
 interface Hands { react: number; shake: number; budget: number; doze: number }
-const HANDS: Record<string, Hands> = { good: { react: 12, shake: 2.5, budget: 10, doze: 0 }, ordinary: { react: 16, shake: 5, budget: 6, doze: .12 }, careless: { react: 19, shake: 8, budget: 3, doze: .3 } };
+const HANDS: Record<string, Hands> = { good: { react: 12, shake: 2.5, budget: 10, doze: 0 }, ordinary: { react: 16, shake: 5, budget: 6, doze: .12 }, careless: { react: 19, shake: 8, budget: 3, doze: .3 }, newcomer: { react: 27, shake: 9, budget: 2, doze: .55 } };
 function run(c: Climb, h: Hands, r: Random, seconds = 200, more?: (y: number) => void): { c: Climb; presses: number; time: number; close: number } {
   let presses = 0, close = 99;
   const bell = () => (r() + r() + r() - 1.5) * h.shake * 1.4;
@@ -94,16 +94,30 @@ if (mode === 'climbs' || mode === 'pars') {
   });
   if (mode === 'pars') console.log('PARS', JSON.stringify(pars));
 }
+if (mode === 'fish') {
+  // Can every single fish be had?
+  let bad = 0;
+  for (const n of Object.keys(PIECES)) for (const flip of ['', '-']) {
+    const plan = build(flip + n, 0);
+    plan.items.forEach((i, id) => {
+      if (i.kind !== 'fish') return;
+      const got = think(new Climb(plan), 60, c => c.mark[id] > 0, undefined, i.y + 1);
+      if (!got.done) { bad++; console.log('out of reach:', flip + n, i.x, i.y); }
+    });
+  }
+  console.log(bad ? `${bad} fish to move` : 'every fish can be caught');
+}
 if (mode === 'hands') {
   // Press a little early and a little late at each kind of moment, and count leaps that never came.
+  const alone = (i: Item): Plan => ({ items: [item('ledge', 0, 0, 13), i], top: 0, flow: 0, wind: 0 });
   const cases: [string, () => Climb, (c: Climb) => boolean][] = [
     ['edge of a ledge', () => { const c = new Climb(build('steps', 0)); c.cat.y = 3; c.cat.x = 3; c.cat.on = 1; c.cat.dir = -1; return c; }, c => c.cat.edge > 0],
     ['landing', () => { const c = new Climb(build('steps', 0)); c.step(true, true); c.cat.hops = 0; for (let i = 0; i < 20; i++) c.step(false, true); return c; }, c => c.cat.on >= 0],
     ['landing, hop unspent', () => { const c = new Climb(build('steps', 0)); c.step(true, true); for (let i = 0; i < 20; i++) c.step(false, true); return c; }, c => c.cat.on >= 0],
     ['reaching a wall', () => { const c = new Climb(build('corner', 0)); c.cat.x = 3; c.step(true, true); for (let i = 0; i < 4; i++) c.step(false, true); return c; }, c => c.cat.wall !== 0],
-    ['sliding off a wall', () => { const c = new Climb(build('tall', 0)); Object.assign(c.cat, { y: 3.4, x: 3 - .8 - .42, on: -1, wall: 1, dir: 1, face: 2, vy: -2 }); return c; }, c => c.cat.lateWall > 0],
+    ['sliding off a wall', () => { const c = new Climb(alone(item('block', 3, 9, 1.6, 6))); Object.assign(c.cat, { y: 3.4, x: 3 - .8 - .42, on: -1, wall: 1, dir: 1, face: 1, vy: -2 }); return c; }, c => c.cat.lateWall > 0],
     ['running off ice', () => { const c = new Climb(build('ice', 0)); Object.assign(c.cat, { y: 3, x: 3, on: 1, dir: -1 }); return c; }, c => c.cat.on < 0],
-    ['tiles giving way', () => { const c = new Climb(build('tiles', 0)); Object.assign(c.cat, { y: 3, x: 3.6, on: 1, dir: 1 }); c.mark[1] = 1; return c; }, c => c.cat.on < 0],
+    ['tiles giving way', () => { const c = new Climb(alone(item('crumble', 3, 6, 3, .4))); Object.assign(c.cat, { y: 6, x: 3, on: 1, dir: 1 }); c.mark[1] = 1; return c; }, c => c.cat.on < 0],
   ];
   for (const [what, make, moment] of cases) {
     const probe = make();

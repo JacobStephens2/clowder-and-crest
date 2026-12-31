@@ -63,7 +63,7 @@ export interface Plan {
   /** Push of the gusts, units a second. */
   wind: number;
 }
-export type Happening = 'leap' | 'kick' | 'hop' | 'land' | 'grab' | 'bounce' | 'super' | 'ring' | 'fish' | 'bump' | 'crack' | 'fall' | 'board' | 'zap' | 'splash' | 'saved' | 'won' | 'turn' | 'puff';
+export type Happening = 'leap' | 'kick' | 'hop' | 'land' | 'grab' | 'bounce' | 'super' | 'ring' | 'fish' | 'bump' | 'crack' | 'fall' | 'board' | 'zap' | 'splash' | 'saved' | 'won' | 'turn' | 'puff' | 'flail';
 export interface Event { type: Happening; x: number; y: number; id: number }
 
 export interface Body {
@@ -81,7 +81,7 @@ export interface Body {
 }
 
 const PIGEON_WAIT = 14, PIGEON_SPEED = 5.4, PIGEON_HOVER = 90, PIGEON_AWAY = 100;
-export const CRACK = 36, CRACK_AWAY = 140;
+export const CRACK = 54, CRACK_AWAY = 140;
 export const ZAP_EVERY = 210, ZAP_WARN = 75, ZAP_LAST = 14;
 export const GUST = 300;
 const ROW = 4;
@@ -192,11 +192,15 @@ export class Climb {
 
   // ── the one control ──
   step(press: boolean, hold: boolean): void {
-    if (this.state !== 'play') { this.t++; return; }
     this.t++;
     const c = this.cat;
+    if (this.state !== 'play') {
+      // The bell has rung: come down on the sill and sit.
+      if (this.state === 'won' && c.on < 0) { c.wall = 0; c.dazed = 0; this.fly(false); }
+      return;
+    }
     if (press) { c.buffer = BUFFER; this.started = true; }
-    else if (c.buffer > 0 && !c.dazed) c.buffer--;
+    else if (c.buffer > 0 && !c.dazed && --c.buffer === 0) this.tell('flail');
     if (c.dazed > 0) c.dazed--;
     if (c.safe > 0) c.safe--;
     if (c.turned > 0) c.turned--;
@@ -336,7 +340,7 @@ export class Climb {
     if (c.vy <= 0) c.cut = 0;
     c.vy -= (c.vy > 0 ? RISE : FALL) / STEPS;
     c.vy = Math.max(c.vy, hold && this.trait.glide < TERMINAL ? -this.trait.glide : -TERMINAL);
-    let speed = c.dazed ? 3 : RUN;
+    let speed = this.state === 'won' ? 0 : c.dazed ? 3 : RUN;
     for (const id of this.near(c.y)) {
       const i = this.plan.items[id];
       if (i.kind !== 'smoke' || Math.abs(c.x - i.x) > i.w / 2 || c.y < i.y - .5 || c.y > i.y + i.h) continue;

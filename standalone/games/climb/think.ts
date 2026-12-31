@@ -25,7 +25,7 @@ export function play(from: Climb, m: Move, limit = 200): Climb {
 const worth = (c: Climb) => c.state === 'won' ? 1e6 : c.state === 'lost' ? -1e6 : c.cat.y - (c.cat.wall ? 1.5 : 0) - c.t * .012;
 
 /** Look for a way up from here. Returns the first move of the best way found, and whether it reached the goal. */
-export function think(from: Climb, budget: number, goal: (c: Climb) => boolean, r?: Random): { path: Move[]; done: boolean; best: Climb } {
+export function think(from: Climb, budget: number, goal: (c: Climb) => boolean, r?: Random, below = Infinity): { path: Move[]; done: boolean; best: Climb } {
   interface Node { c: Climb; path: Move[]; v: number }
   const open: Node[] = [{ c: from, path: [], v: worth(from) }];
   const seen = new Map<string, number>();
@@ -46,7 +46,7 @@ export function think(from: Climb, budget: number, goal: (c: Climb) => boolean, 
           const node = { c, path: [...at.path, MOVES[mid]], v };
           if (goal(c)) { best = node; return true; }
           const key = name(c) + (at.path.length > 40 ? 'x' : '');
-          if (c.state === 'play' && settled(c) && (seen.get(key) ?? 9) > 1) {
+          if (c.state === 'play' && settled(c) && c.cat.y < below && (seen.get(key) ?? 9) > 1) {
             seen.set(key, (seen.get(key) ?? 4) - 1);
             open.push(node);
             if (v > best.v) best = node;

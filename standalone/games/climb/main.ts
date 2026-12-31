@@ -140,6 +140,7 @@ void launch({
         case 'crack': sound.tone(140, 70, .2, .1, 'sawtooth'); break;
         case 'board': sound.tone(700, 900, .1, .06, 'sine'); sound.tone(500, 640, .2, .05, 'sine'); break;
         case 'saved': sound.play('splash', { volume: .8, rate: 1.2 }); host.say('Lucky!', 'good'); break;
+        case 'flail': sound.tone(260, 200, .08, .04, 'sine'); break;
         case 'splash': sound.play('splash', { volume: .9 }); break;
         case 'puff': sound.tone(120, 260, .4, .04, 'sine'); break;
         case 'won': sound.play('bell', { volume: 1, rate: .62 }); sound.play('bell', { volume: .6, rate: .93 }); break;
@@ -246,8 +247,8 @@ void launch({
           if (game.state === 'won') {
             pace = Math.min(1, pace + .02);
             if (ended === 40) sound.play('bell', { volume: .7, rate: .62 });
-            if (ended > 105) win();
-          } else if (ended > 40) { if (night) fell(); else { losses++; start(); return; } }
+            if (ended > 105) { win(); return; }
+          } else if (ended > 40) { if (night) fell(); else { losses++; start(); } return; }
         }
         hint();
         if (night) {

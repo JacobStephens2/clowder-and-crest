@@ -31,9 +31,9 @@ export const PIECES: Record<string, Piece> = {
   zigzag: piece(12, 1, L(0, 0, 6), L(-3.4, 3, 4), L(3.4, 6, 4), L(-3.4, 9, 4), F(-3.4, 4.4), F(0, 8.2), F(-3.4, 10.4)),
   corner: piece(13, 1, L(0, 0, 7), L(3.8, 2.8, 4), L(-1.6, 7, 5), L(3.4, 10, 4), F(5, 6.4), F(1.6, 8.4), F(-3, 8.2)),
   shaft: piece(15, 2, L(0, 0, 8), B(-2.7, 11.5, 1.6, 8.8), B(2.7, 13, 1.6, 10.3), F(0, 4.8), F(0, 7.8), F(0, 10.8)),
-  tall: piece(17, 2, L(0, 0, 7), B(2.2, 13.6, 1.4, 10.2), L(-3.8, 3, 3.4), L(4.6, 3.2, 2.8), F(4.4, 7), F(4.4, 10), F(-3.8, 4.4), L(-3.4, 13.8, 3.6), F(-3.4, 15.2)),
+  tall: piece(17, 2, L(0, 0, 7), B(2.2, 13.6, 1.4, 10.2), L(-3.8, 3, 3.4), L(4.6, 3.2, 2.8), F(4.4, 5.8), F(4.4, 9.6), F(-3.8, 4.4), L(-3.4, 13.8, 3.6), F(-3.4, 15.2)),
   pillars: piece(13, 2, L(0, 0, 6), B(-3.4, 3.2, 1.8, 2.2), B(0, 6.2, 1.8, 2.2), B(3.4, 9.2, 1.8, 2.2), L(-2.6, 10.2, 3), F(-3.4, 4.6), F(0, 7.6), F(3.4, 10.6)),
-  overhang: piece(14, 2, L(0, 0, 6), L(-4.2, 3, 3), B(-1.4, 10.4, 1.4, 5), L(3.6, 6.4, 3.6), L(-4, 11, 3.4), F(-4.8, 6.4), F(1.4, 9), F(3.6, 7.8)),
+  overhang: piece(14, 2, L(0, 0, 6), L(-4.2, 3, 3), B(-1.4, 10.4, 1.4, 5), L(3.6, 6.4, 3.6), L(-4, 11, 3.4), F(-4.4, 5.6), F(1.4, 9), F(3.6, 7.8)),
   // ── awnings ──
   cloth: piece(13, 1, L(0, 0, 6), A(3.6, 2.2, 3.4), L(-2.4, 7, 5), L(3.2, 10, 4), F(3.4, 6), F(1.4, 8.2), F(-3.6, 8.4)),
   cloths: piece(18, 2, L(0, 0, 6), A(-3.6, 2.4, 4), A(3.4, 6.8, 4), A(-3.4, 11.4, 4), L(2.8, 15.4, 4.4), F(-1, 7), F(1, 11.4), F(-1, 16)),
@@ -41,7 +41,7 @@ export const PIECES: Record<string, Piece> = {
   // ── washing lines and crumbling tiles ──
   washing: piece(14.5, 2, L(0, 0, 6), R(1.6, 3, 6), R(-1.6, 7.2, 6), L(2.8, 11.2, 4.4), F(3.4, 5.4), F(-3.4, 9.6), F(0, 12.6)),
   lines: piece(17, 3, L(0, 0, 6), R(-3, 3, 4), R(3, 7, 4), R(-3, 11, 4), L(2.6, 14, 4), F(0, 6.4), F(0, 10.4), F(-3, 12.8)),
-  tiles: piece(14, 2, L(0, 0, 6), C(3.6, 3), C(-.4, 5.8), C(-4, 8.6), L(.6, 11.2, 4), F(1.4, 7), F(-2.4, 10), F(-4.4, 10)),
+  tiles: piece(14, 2, L(0, 0, 6), L(3.6, 3, 3.4), C(-.4, 5.8), C(-4, 8.6), L(.6, 11.2, 4), F(1.4, 7), F(-2.4, 10), F(-4.4, 10)),
   bridge: piece(12, 3, L(0, 0, 5), L(-4.6, 3, 2.4), C(-1.4, 5.6, 2.6), C(2, 5.6, 2.6), L(4.6, 8.4, 2.6), F(-1.4, 7), F(2, 7), F(4.6, 9.8)),
   brittle: piece(16, 3, L(0, 0, 6), C(-3.6, 3), C(0, 5.8, 2.4), C(3.6, 8.6), B(5.3, 14, 1.4, 4), L(-1.4, 12.8, 4.4), F(0, 7.2), F(3.6, 10.2), F(0, 14.2)),
   // ── pigeons ──
@@ -50,7 +50,7 @@ export const PIECES: Record<string, Piece> = {
   // ── smoke and bells ──
   flue: piece(15, 2, L(0, 0, 6), B(3.4, 2, 2.2, 1.6), S(3.4, 2.2, 8), L(-2.4, 11, 5), F(3.4, 5), F(3.4, 8), F(1, 12.4)),
   flues: piece(23, 3, L(0, 0, 6), B(-3.4, 2, 2.2, 1.6), S(-3.4, 2.2, 7.4), L(1.6, 10, 3), B(4.4, 12, 2.2, 1.6), S(4.4, 12.2, 7), L(-1.6, 19.6, 5), F(-3.4, 6), F(1.6, 11.6), F(4.4, 16)),
-  chimneypot: piece(18, 3, L(0, 0, 6), L(-3.6, 3, 4), S(.6, 3.2, 9.6, 3.8), T(5.7, 5, .7, 5), T(-5.7, 6, .7, 5), L(-3.8, 14.4, 3.6), L(3.8, 14.4, 3.6), F(.6, 7), F(.6, 10), F(3.8, 15.8)),
+  chimneypot: piece(18, 3, L(0, 0, 6), L(-3.6, 3, 4), S(.6, 3.2, 11.6, 3.8), L(4.6, 6, 2.6), T(5.7, 8.4, .7, 3), T(-5.7, 7, .7, 4), L(-3.8, 14.4, 3.6), L(3.8, 14.4, 3.6), F(.6, 7), F(.6, 10), F(3.8, 15.8)),
   bell: piece(14, 2, L(0, 0, 6), L(-3.6, 3, 4), O(0, 6.4), L(3.8, 9.4, 3.8), F(0, 8.4), F(1.8, 10.6), F(-4.4, 4.4)),
   chimes: piece(20, 3, L(0, 0, 6), L(-4.2, 3, 3), O(-1.4, 6.4), O(1.6, 10), O(4.4, 13.8), L(-1, 16.6, 5), F(0, 8.4), F(3, 12), F(4.6, 16)),
   swing: piece(17, 3, L(0, 0, 6), L(3.6, 3, 3.6), O(0, 6.6, .5, 4), L(-3.8, 10, 4), O(.6, 13.2), F(0, 9.4), F(-4, 11.4), F(.6, 15.4)),
@@ -78,50 +78,50 @@ export interface Chapter { name: string; /** Names of the climbs, and their piec
 export const CHAPTERS: Chapter[] = [
   { name: 'Market Row', climbs: [
     ['First paws', 'steps -steps', 0],
-    ['Over the stalls', 'steps -zigzag corner', .55],
-    ['Off the wall', 'corner -corner shaft', .65],
-    ['Awnings', 'cloth -steps -cloth cloths', .75],
-    ['The tall chimney', 'zigzag tall -cloths pillars', .8],
+    ['Over the stalls', 'steps -zigzag corner', .45],
+    ['Off the wall', 'corner -corner shaft', .5],
+    ['Awnings', 'cloth -steps -cloth cloths', .55],
+    ['The tall chimney', 'zigzag tall -cloths pillars', .6],
   ] },
   { name: 'Washing Lane', climbs: [
-    ['Clean sheets', 'washing -corner -washing', .8],
-    ['Loose tiles', 'tiles -cloth -tiles', .8],
-    ['Pigeon post', 'pigeon -pillars -pigeon', .85],
-    ['Mind the gap', 'bridge -lines -bridge shaft', .85],
-    ['Up with the flock', 'flight -brittle tent -flight', .9],
+    ['Clean sheets', 'washing -corner -washing', .65],
+    ['Loose tiles', 'tiles -cloth -tiles', .65],
+    ['Pigeon post', 'pigeon -pillars -pigeon', .65],
+    ['Mind the gap', 'bridge -lines -bridge shaft', .7],
+    ['Up with the flock', 'flight -brittle tent -flight', .75],
   ] },
   { name: 'The Smoking Chimneys', climbs: [
-    ['Warm air', 'flue -zigzag -flue', .85],
-    ['Ding', 'bell -shaft -bell corner', .85],
-    ['Two chimneys', 'flues -cloth bell', .9],
-    ['Chimes', 'chimes -washing -chimes', .9],
-    ['Soot and swing', 'swing -chimneypot -swing', .95],
+    ['Warm air', 'flue -zigzag -flue', .7],
+    ['Ding', 'bell -shaft -bell corner', .7],
+    ['Two chimneys', 'flues -cloth bell', .75],
+    ['Chimes', 'chimes -washing -chimes', .75],
+    ['Soot and swing', 'swing -chimneypot -swing', .8],
   ] },
   { name: 'Snow on the Tiles', climbs: [
-    ['Black ice', 'ice -corner -ice', .85],
-    ['North wind', 'gable -steps -gable pillars', .85, 2],
-    ['Icicles', 'icicles -bell -ice', .9],
-    ['Frozen flue', 'frost -flue -icicles', .9],
-    ['Blizzard', 'ice -gable frost -cloths', .95, 2],
+    ['Black ice', 'ice -corner -ice', .75],
+    ['North wind', 'gable -steps -gable pillars', .75, 2],
+    ['Icicles', 'icicles -bell -ice', .8],
+    ['Frozen flue', 'frost -flue -icicles', .8],
+    ['Blizzard', 'ice -gable frost -cloths', .85, 2],
   ] },
   { name: 'The Clockworks', climbs: [
-    ['Round we go', 'wheel -cloth -wheel', .85],
-    ['Watchdogs', 'watch -thorns -watch', .85],
-    ['Lightning', 'rods -flue -rods', .9],
-    ['Briar tower', 'briar -wheel thorns', .9],
-    ['Storm clock', 'storm -wheels -rods', .95, 1.6],
+    ['Round we go', 'wheel -cloth -wheel', .8],
+    ['Watchdogs', 'watch -thorns -watch', .8],
+    ['Lightning', 'rods -flue -rods', .8],
+    ['Briar tower', 'briar -wheel thorns', .85],
+    ['Storm clock', 'storm -wheels -rods', .9, 1.6],
   ] },
   { name: 'The Belfry', climbs: [
-    ['Night market', 'market -briar loft', .95],
-    ['Carillon', 'belfry -chimes', .95],
-    ['The works', 'works -lines wheel', 1],
-    ['Moonrise', 'loft -storm market', 1, 1.6],
-    ['The great bell', 'belfry -works loft -belfry', 1],
+    ['Night market', 'market -briar loft', .85],
+    ['Carillon', 'belfry -chimes', .85],
+    ['The works', 'works -lines wheel', .9],
+    ['Moonrise', 'loft -storm market', .95, 1.6],
+    ['The great bell', 'belfry -works loft -belfry', .95],
   ] },
 ];
 export const CLIMBS = CHAPTERS.flatMap((c, chapter) => c.climbs.map(([name, pieces, flow, wind = 0]) => ({ name, pieces, flow, wind, chapter })));
 /** Seconds for the third star, measured by the bots (npx tsx bots.ts pars). */
-export const PARS = [17, 25, 25, 28, 39, 25, 30, 28, 49, 41, 24, 37, 25, 26, 36, 26, 38, 36, 28, 43, 34, 28, 25, 36, 38, 33, 24, 41, 36, 62];
+export const PARS = [17, 25, 24, 29, 44, 25, 33, 31, 41, 36, 25, 36, 23, 26, 19, 26, 35, 33, 28, 44, 33, 27, 24, 37, 36, 32, 23, 41, 29, 55];
 
 const place = (into: Item[], name: string, y: number, flip: boolean, first: boolean): number => {
   const p = PIECES[name];
@@ -168,7 +168,7 @@ export function endless(seed: number): { plan: Plan; more: (y: number) => boolea
       y = place(plan.items, n, y, r() < .5, count === 0);
       count++; grew = true;
     }
-    plan.flow = Math.min(1.5, .75 + at / 700);
+    plan.flow = Math.min(2.6, .75 + at / 330);
     return grew;
   };
   more(0);
