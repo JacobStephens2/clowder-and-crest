@@ -975,8 +975,8 @@ export class SokobanScene extends Phaser.Scene {
       }
     });
 
-    // Virtual d-pad for mobile (below the grid)
-    const dpadY = OFFSET_Y + GRID_PX + 100;
+    // Virtual d-pad for mobile, clear of the Quit and Restart buttons above it
+    const dpadY = OFFSET_Y + GRID_PX + 148;
     const dpadX = GAME_WIDTH / 2;
     const dpadSize = 44;
     const dpadGap = 4;
