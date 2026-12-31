@@ -115,20 +115,29 @@ export function tun(kit: Kit, x: number, z: number, y = 0, r = 1.2, length = 2.4
   for (const q of [-1, 1]) kit.box('flat', PALETTE.woodDark, r * .5, r * .5, length * .8, x + q * r * .8, y, z);
 }
 
-/** Pointed window of coloured glass in a stone frame, facing +Z. */
-export function stainedGlass(kit: Kit, x: number, y: number, z: number, w: number, h: number, colors: string[]): void {
-  const cols = 4;
-  const rows = Math.max(4, Math.round(h / w * cols * .62));
-  const arch = (t: number) => t < .68 ? 1 : Math.sqrt(Math.max(0, 1 - ((t - .68) / .32) ** 2));
-  kit.box('stone', PALETTE.stoneLight, w + .7, .3, .5, x, y - .3, z);
+/**
+ * Pointed window of coloured glass in a stone frame, facing +Z. The panes
+ * mirror left to right around a jewelled middle, on a border of deep blue.
+ */
+export function stainedGlass(kit: Kit, x: number, y: number, z: number, w: number, h: number, glow = 1): void {
+  const cols = w > 4 ? 7 : 5;
+  const rows = Math.max(6, Math.round(h / w * cols * .56));
+  const mid = (cols - 1) / 2;
+  const arch = (t: number) => t < .66 ? 1 : Math.sqrt(Math.max(0, 1 - ((t - .66) / .36) ** 2));
+  const jewels = ['#e8a838', '#c83040', '#e8a838', '#3f9a68'];
+  const turn = Math.floor(kit.rand() * 4);
+  kit.box('stone', PALETTE.stoneLight, w + .8, .35, .5, x, y - .35, z);
   for (let r = 0; r < rows; r++) {
     const wide = w * arch((r + .5) / rows);
     const ch = h / rows;
     for (const q of [-1, 1]) kit.box('stone', PALETTE.stoneLight, .28, ch * 1.02, .45, x + q * (wide / 2 + .14), y + r * ch, z);
+    kit.box('flat', '#1a1420', wide, ch, .08, x, y + r * ch, z);
     for (let c = 0; c < cols; c++) {
-      const tint = new THREE.Color(kit.pick(colors)).multiplyScalar(kit.range(.55, 1.05));
-      kit.add('glow', new THREE.PlaneGeometry(wide / cols * .86, ch * .84), tint, Kit.m(x - wide / 2 + (c + .5) * wide / cols, y + (r + .5) * ch, z + .1));
+      const from = Math.abs(c - mid);
+      const ring = from + Math.abs((r % 6) - 2.5) - .5;
+      const base = ring < 1 ? jewels[(Math.floor(r / 6) + turn) % 4] : ring < 2 ? '#a02c4c' : ring < 3 ? '#4a78c8' : from === mid ? '#2c3f8c' : '#3a58a8';
+      const tint = new THREE.Color(base).multiplyScalar(kit.range(.38, .62) * glow);
+      kit.add('glow', new THREE.PlaneGeometry(wide / cols * .88, ch * .88), tint, Kit.m(x - wide / 2 + (c + .5) * wide / cols, y + (r + .5) * ch, z + .1));
     }
   }
-  kit.box('flat', PALETTE.iron, w * .98, h * .82, .08, x, y, z);
 }
