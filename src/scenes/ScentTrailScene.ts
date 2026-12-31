@@ -6,6 +6,10 @@ import { getJob } from '../systems/JobBoard';
 import { playSfx } from '../systems/SfxManager';
 import { haptic } from '../systems/NativeFeatures';
 import { createDpad, showMinigameTutorial, attachStandardCleanup } from '../ui/sceneHelpers';
+import type { Stage } from '../world3d/engine';
+import { mountStage } from '../world3d/mount';
+import { scentStage } from '../world3d/stages/scent';
+import { storyMood } from '../world3d/storyMood';
 
 const TILE = 38;
 const GRID_TOP = 100;
@@ -42,6 +46,8 @@ export class ScentTrailScene extends Phaser.Scene {
   /** Outline highlights for the constraint ring overlay. Cleared and
       redrawn every time the player taps a revealed tile to inspect it. */
   private constraintRingGfx: Phaser.GameObjects.Rectangle[] = [];
+  /** The 3D churchyard, or null when the board is drawn flat. */
+  private stage: Stage | null = null;
 
   constructor() { super({ key: 'ScentTrailScene' }); }
 
@@ -53,6 +59,7 @@ export class ScentTrailScene extends Phaser.Scene {
     this.tileSprites = [];
     this.scentTexts = [];
     this.constraintRingGfx = [];
+    this.catSprite = null;
     this.gridSize = this.difficulty === 'hard' ? 9 : this.difficulty === 'medium' ? 8 : 7;
     this.movesLeft = this.difficulty === 'hard' ? 16 : this.difficulty === 'medium' ? 20 : 25;
     this.probesLeft = this.difficulty === 'hard' ? 5 : this.difficulty === 'medium' ? 4 : 3;
@@ -82,6 +89,15 @@ export class ScentTrailScene extends Phaser.Scene {
       () => { this.tutorialShowing = false; }
     )) { this.tutorialShowing = true; }
 
+    // The churchyard is built from the finished level, and must be up before any
+    // text. It is told which tiles are searched, never where the target is.
+    this.generateLevel();
+    const save = getGameState();
+    this.stage = mountStage(this, () => scentStage({
+      grid: this.grid, left: this.gridLeft, top: GRID_TOP, cell: TILE, revealed: this.revealed,
+      cat: () => this.catSprite, mood: save ? storyMood(save, 'Night') : undefined,
+    }));
+
     const job = getJob(this.jobId);
     this.add.text(GAME_WIDTH / 2, 30, `${job?.name ?? 'Scent Trail'} (${this.difficulty})`, {
       fontFamily: 'Georgia, serif', fontSize: '14px', color: '#8b7355',
@@ -100,7 +116,6 @@ export class ScentTrailScene extends Phaser.Scene {
       eventBus.emit('puzzle-quit', { jobId: this.jobId, catId: this.catId });
     });
 
-    this.generateLevel();
     this.drawGrid();
     this.spawnCat();
 
@@ -190,7 +205,7 @@ export class ScentTrailScene extends Phaser.Scene {
 
         if (this.grid[r][c] === WALL) {
           // Wall
-          this.add.rectangle(x, y, TILE - 1, TILE - 1, 0x3a3530).setStrokeStyle(1, 0x2a2520);
+          this.add.rectangle(x, y, TILE - 1, TILE - 1, 0x3a3530).setStrokeStyle(1, 0x2a2520).setVisible(!this.stage);
           row.push(null as any);
           textRow.push(null as any);
         } else {
@@ -198,6 +213,8 @@ export class ScentTrailScene extends Phaser.Scene {
           const fogShade = 0x1a1a2a + ((r * 3 + c * 7) % 8) * 0x010101;
           const tile = this.add.rectangle(x, y, TILE - 1, TILE - 1, fogShade);
           tile.setStrokeStyle(1, 0x2a2a3a, 0.3);
+          // Over the churchyard the tile is only the tap area until it is searched.
+          if (this.stage) tile.setFillStyle(fogShade, 0).setStrokeStyle();
           // Tap to inspect (revealed) or remote-probe (unrevealed) — the
           // organizational-tools and Mastermind-probe pillars combined into
           // one unified click affordance.
@@ -207,13 +224,13 @@ export class ScentTrailScene extends Phaser.Scene {
           tile.on('pointerdown', () => this.onTileTap(tr, tc));
           // Fog particle hint
           if (Math.random() < 0.15) {
-            const mist = this.add.ellipse(x + Math.random() * 10 - 5, y, 12, 4, 0x3a3a4a, 0.15);
+            const mist = this.add.ellipse(x + Math.random() * 10 - 5, y, 12, 4, 0x3a3a4a, 0.15).setVisible(!this.stage);
             this.tweens.add({ targets: mist, alpha: 0.05, duration: 2000, yoyo: true, repeat: -1 });
           }
           row.push(tile);
 
           const scentText = this.add.text(x, y, '', {
-            fontFamily: 'Georgia, serif', fontSize: '15px', color: '#c4956a',
+            fontFamily: 'Georgia, serif', fontSize: this.stage ? '18px' : '15px', color: '#c4956a',
           }).setOrigin(0.5).setAlpha(0);
           textRow.push(scentText);
         }
@@ -245,14 +262,18 @@ export class ScentTrailScene extends Phaser.Scene {
     const r1 = 0x1a + Math.floor((0x4a - 0x1a) * t);
     const g1 = 0x1a + Math.floor((0x3a - 0x1a) * t);
     const b1 = 0x2a + Math.floor((0x1a - 0x2a) * t);
-    tile.setFillStyle((r1 << 16) | (g1 << 8) | b1);
+    if (this.stage) {
+      // Same scale from cold to warm, in colours that read over moonlit stone.
+      const mix = (cold: number, hot: number) => Math.round(cold + (hot - cold) * t);
+      tile.setFillStyle((mix(0x10, 0xff) << 16) | (mix(0x48, 0x78) << 8) | mix(0xa0, 0x08), 0.55);
+    } else tile.setFillStyle((r1 << 16) | (g1 << 8) | b1);
 
     // Show the EXACT Manhattan distance — the doc's #2 pillar. A "5" is
     // a precise constraint: the target is exactly 5 cells away in any
     // taxicab direction.
     text.setText(String(dist));
     text.setAlpha(1);
-    text.setColor(dist === 0 ? '#dda055' : '#c4956a');
+    text.setColor(this.stage ? (dist === 0 ? '#ffd060' : '#fff0d0') : dist === 0 ? '#dda055' : '#c4956a');
   }
 
   /** Handle a tap on a non-wall tile. If revealed → show constraint ring.
@@ -298,6 +319,7 @@ export class ScentTrailScene extends Phaser.Scene {
         const y = GRID_TOP + r * TILE + TILE / 2;
         const outline = this.add.rectangle(x, y, TILE - 4, TILE - 4)
           .setStrokeStyle(2, 0xc4956a, 0.85);
+        if (this.stage) outline.setFillStyle(0xffd070, 0.22).setStrokeStyle(3, 0xffd070, 1);
         outline.setDepth(8);
         this.constraintRingGfx.push(outline);
       }

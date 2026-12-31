@@ -6,6 +6,10 @@ import { getJob } from '../systems/JobBoard';
 import { playSfx } from '../systems/SfxManager';
 import { haptic } from '../systems/NativeFeatures';
 import { showMinigameTutorial, showSceneOutcomeBanner } from '../ui/sceneHelpers';
+import type { Stage } from '../world3d/engine';
+import { mountStage } from '../world3d/mount';
+import { sokobanStage } from '../world3d/stages/sokoban';
+import { storyMood } from '../world3d/storyMood';
 
 // ──── Constants ────
 const SOKOBAN_GRID = 7;
@@ -716,6 +720,8 @@ export class SokobanScene extends Phaser.Scene {
   private targetMarkers: Phaser.GameObjects.Rectangle[] = [];
   private floorTiles: Phaser.GameObjects.Rectangle[] = [];
   private inputLocked = false;
+  /** The 3D grain loft, or null when the board is drawn flat. */
+  private stage: Stage | null = null;
 
   constructor() {
     super({ key: 'SokobanScene' });
@@ -759,14 +765,21 @@ export class SokobanScene extends Phaser.Scene {
     this.cameras.main.setZoom(DPR);
     this.cameras.main.centerOn(GAME_WIDTH / 2, GAME_HEIGHT / 2);
 
+    const save = getGameState();
+    this.stage = mountStage(this, () => sokobanStage({
+      grid: this.level.grid, left: OFFSET_X, top: OFFSET_Y, cell: SOKOBAN_TILE,
+      targets: this.level.targets, crates: this.crateSprites, crateCount: this.crates.length,
+      mood: save ? storyMood(save, 'Dusk') : undefined,
+    }));
+
     // Draw grid background
-    this.add.rectangle(
+    if (!this.stage) this.add.rectangle(
       OFFSET_X + GRID_PX / 2, OFFSET_Y + GRID_PX / 2,
       GRID_PX, GRID_PX, BG_COLOR
     );
 
     // Draw floor tiles and walls
-    for (let r = 0; r < SOKOBAN_GRID; r++) {
+    for (let r = 0; r < SOKOBAN_GRID && !this.stage; r++) {
       for (let c = 0; c < SOKOBAN_GRID; c++) {
         const px = OFFSET_X + c * SOKOBAN_TILE + SOKOBAN_TILE / 2;
         const py = OFFSET_Y + r * SOKOBAN_TILE + SOKOBAN_TILE / 2;
@@ -804,9 +817,9 @@ export class SokobanScene extends Phaser.Scene {
       // Target marker — fish sprite if available, else diamond
       if (this.textures.exists('fish_sprite')) {
         const fishTarget = this.add.sprite(px, py, 'fish_sprite');
-        fishTarget.setScale(0.5);
+        fishTarget.setScale(this.stage ? 0.75 : 0.5);
         fishTarget.texture.setFilter(Phaser.Textures.FilterMode.NEAREST);
-        fishTarget.setAlpha(0.5);
+        fishTarget.setAlpha(this.stage ? 1 : 0.5);
         fishTarget.setDepth(0);
         this.targetMarkers.push(fishTarget as unknown as Phaser.GameObjects.Rectangle);
       } else {
@@ -842,10 +855,15 @@ export class SokobanScene extends Phaser.Scene {
         gfx.lineStyle(2, 0x000000, 0.15);
         gfx.lineBetween(px - 12, py - 12, px + 12, py + 12);
         gfx.lineBetween(px + 12, py - 12, px - 12, py + 12);
-        gfx.setDepth(3);
+        gfx.setDepth(3).setVisible(!this.stage);
         this.crateSprites.push(rect);
       }
     }
+
+    // In the loft these pictures only carry the positions: the 3D crates follow
+    // them, tweens included, and stand on top of the fish once they get there.
+    if (this.stage) this.crateSprites.forEach(sprite => sprite.setVisible(false));
+    this.hideCoveredTargets();
 
     // Draw player cat
     this.createPlayerSprite();
@@ -1098,7 +1116,14 @@ export class SokobanScene extends Phaser.Scene {
     this.updateCrateColors();
   }
 
+  /** A real crate hides the fish it stands on; the game draws the fish in front. */
+  private hideCoveredTargets(): void {
+    if (!this.stage) return;
+    this.level.targets.forEach((t, i) => this.targetMarkers[i]?.setVisible(!this.crates.some(c => c.r === t.r && c.c === t.c)));
+  }
+
   private updateCrateColors(): void {
+    this.hideCoveredTargets();
     for (let i = 0; i < this.crates.length; i++) {
       const crate = this.crates[i];
       const isOnTarget = this.level.targets.some(t => t.r === crate.r && t.c === crate.c);

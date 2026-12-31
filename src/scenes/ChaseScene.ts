@@ -9,6 +9,7 @@ import { showMinigameTutorial, showSceneOutcomeBanner } from '../ui/sceneHelpers
 import { TouchJoystick } from '../ui/touchJoystick';
 import { mountStage } from '../world3d/mount';
 import { chaseStage } from '../world3d/stages/chase';
+import { storyMood } from '../world3d/storyMood';
 
 // ── Maze constants ──
 const COLS = 13;
@@ -277,7 +278,11 @@ export class ChaseScene extends Phaser.Scene {
 
     // Generate maze
     this.grid = generateMaze();
-    const stage = mountStage(this, () => chaseStage({ grid: this.grid, left: MAZE_X, top: MAZE_Y, cell: CELL }));
+    const story = getGameState();
+    const stage = mountStage(this, () => chaseStage({
+      grid: this.grid, left: MAZE_X, top: MAZE_Y, cell: CELL, cat: () => this.catSprite,
+      mood: story ? storyMood(story, 'Night') : undefined,
+    }));
 
     // Place cat and rat
     this.catPos = { r: 1, c: 1 };
