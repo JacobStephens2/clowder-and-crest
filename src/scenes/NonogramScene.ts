@@ -801,11 +801,13 @@ export class NonogramScene extends Phaser.Scene {
     const totalCells = this.solution.flat().filter(Boolean).length;
 
     // Reveal the picture name now that the player has earned it
-    if (this.miniature) this.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2 + 72, 214, 58, 0x1a1218, 0.62).setStrokeStyle(1, 0xf0b850);
-    this.add.text(GAME_WIDTH / 2, GAME_HEIGHT / 2 + 60, 'Picture Revealed!', {
+    // Under the buttons: the picture is the reward, so nothing may cover it.
+    const signY = this.gridTop + this.gridSize * (this.cellSize + CELL_GAP) + 92;
+    if (this.miniature) plate(this, GAME_WIDTH / 2, signY, 250, 66);
+    this.add.text(GAME_WIDTH / 2, signY - 13, 'Picture Revealed!', {
       fontFamily: 'Georgia, serif', fontSize: '22px', color: '#c4956a',
     }).setOrigin(0.5);
-    this.add.text(GAME_WIDTH / 2, GAME_HEIGHT / 2 + 88, this.imageName, {
+    this.add.text(GAME_WIDTH / 2, signY + 15, this.imageName, {
       fontFamily: 'Georgia, serif', fontSize: '16px', color: '#dda055',
       fontStyle: 'italic',
     }).setOrigin(0.5);
