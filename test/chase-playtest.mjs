@@ -24,7 +24,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { devServerEnv, stubOutsideServices } from './helpers/playtestPage.mjs';
+import { devServerEnv, stubOutsideServices, waitForTitle } from './helpers/playtestPage.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -217,8 +217,9 @@ async function main() {
     // ── 1. Boot the test save ──
     await page.goto(BASE, { waitUntil: 'domcontentloaded' });
     await loadTestSave(page);
-    await page.reload({ waitUntil: 'networkidle' });
-    await wait(4000);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await waitForTitle(page);
+    await wait(500);
 
     // ── 2. EASY: verify single Tracker dog ──
     console.log('\n=== Easy difficulty: 1 Tracker only ===');

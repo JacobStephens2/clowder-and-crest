@@ -17,3 +17,8 @@ export async function stubOutsideServices(page) {
   await page.route('https://analytics.stephens.page/**', (route) => route.fulfill({ body: '' }));
   await page.route('**/api/auth/me', (route) => route.fulfill({ json: { user: null } }));
 }
+
+/** All pictures and sounds are in and the title screen is up. A fixed wait is a guess on a busy machine. */
+export async function waitForTitle(page) {
+  await page.waitForFunction(() => window.__clowderGame?.scene.isActive('TitleScene'), null, { timeout: 60_000 });
+}
