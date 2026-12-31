@@ -698,8 +698,9 @@ export class FishingScene extends Phaser.Scene {
 
     // ── Update catch meter visual ──
     const fillHeight = this.catchMeter * BAR_HEIGHT;
-    this.catchFillRect.height = fillHeight;
-    this.catchFillRect.y = BAR_Y + BAR_HEIGHT;
+    // setSize, not .height: only setSize moves the bottom origin along with the
+    // new height. Without that the bar grew downward, out of its frame.
+    this.catchFillRect.setSize(BAR_WIDTH, fillHeight);
 
     // Color shifts from red (empty) to green (full)
     const r = Math.floor(0x8a - (0x8a - 0x4a) * this.catchMeter);
