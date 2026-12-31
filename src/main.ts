@@ -327,6 +327,7 @@ if (pauseBtn) {
       pauseBtn.style.color = '#c4956a';
       // Block all input with a full-screen overlay
       pauseOverlay = document.createElement('div');
+      pauseOverlay.id = 'pause-screen';
       pauseOverlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.7);z-index:9998;display:flex;align-items:center;justify-content:center;flex-direction:column;cursor:pointer;';
       pauseOverlay.innerHTML = `
         <div style="color:#c4956a;font-family:Georgia,serif;font-size:32px;margin-bottom:8px">Paused</div>
