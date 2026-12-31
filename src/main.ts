@@ -212,8 +212,19 @@ const game = new Phaser.Game(config);
       }, { once: true });
     }
     window.addEventListener('load', () => {
-      // Without update(), a browser that already has a worker may take its
-      // time to look for a newer one.
+      // Workers up to v2.8.0 kept the page of the very first visit for offline
+      // play, and a browser may leave one in charge for many visits. It does
+      // file this visit's page with the scripts, so put that copy in its place.
+      void (async () => {
+        const names = await caches.keys();
+        const [scripts, pages] = ['clowder-runtime', 'clowder-static'].map((name) => names.find((n) => n.startsWith(name)));
+        const page = scripts && pages && await (await caches.open(scripts)).match(location.href.split('#')[0]);
+        const mine = document.querySelector<HTMLScriptElement>('script[type=module][src]')?.getAttribute('src');
+        if (!page || !mine || !(await page.clone().text()).includes(mine)) return;
+        const kept = await caches.open(pages);
+        await kept.put('/index.html', page.clone());
+        if (await kept.match('/')) await kept.put('/', page);
+      })().catch(() => {});
       navigator.serviceWorker.register('/sw.js').then((worker) => worker.update()).catch((err) => {
         console.warn('Service worker registration failed:', err);
       });
