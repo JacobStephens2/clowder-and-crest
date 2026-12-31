@@ -13,6 +13,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { TUTORIAL_KEYS, devServerEnv, stopServerWithTest, stubOutsideServices, waitForTitle } from './helpers/playtestPage.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -21,7 +22,8 @@ const TEST_SAVE_PATH = path.join(__dirname, 'test_saves/test-save-everything-unl
 
 fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
 
-const BASE = process.env.DEV_SERVER_URL ?? 'http://localhost:3200';
+const PORT = process.env.PLAYTEST_PORT ?? '3200';
+const BASE = process.env.DEV_SERVER_URL ?? `http://localhost:${PORT}`;
 const externalServer = !!process.env.DEV_SERVER_URL;
 
 let shotIndex = 0;
@@ -70,31 +72,13 @@ async function loadTestSave(page) {
     tutorial_complete: true,
     clowder_intro_shown: true,
   };
-  await page.evaluate((saveJson) => {
+  // Away for a day or more, the Guild Report covers every button.
+  save.lastPlayedTimestamp = Date.now();
+  await page.evaluate(([saveJson, keys]) => {
     localStorage.setItem('clowder_save_slot_1', saveJson);
     localStorage.setItem('clowder_and_crest_save', saveJson);
-    // Suppress tutorial overlays — each scene checks localStorage for its key
-    const tutorialKeys = [
-      'clowder_tutorial_shown',
-      'clowder_guildhall_tutorial',
-      'clowder_town_tutorial',
-      'clowder_puzzle_tutorial_v2',
-      'clowder_sokoban_tutorial_v2',
-      'clowder_chase_tutorial_v3',
-      'clowder_fishing_tutorial_v2',
-      'clowder_hunt_tutorial_v2',
-      'clowder_brawl_tutorial_v2',
-      'clowder_nonogram_tutorial_v2',
-      'clowder_stealth_tutorial_v2',
-      'clowder_pounce_tutorial_v2',
-      'clowder_patrol_tutorial_v2',
-      'clowder_ritual_tutorial_v2',
-      'clowder_scent_tutorial_v2',
-      'clowder_heist_tutorial_v2',
-      'clowder_courier_tutorial_v2',
-    ];
-    for (const k of tutorialKeys) localStorage.setItem(k, '1');
-  }, JSON.stringify(save));
+    for (const k of keys) localStorage.setItem(k, '1');
+  }, [JSON.stringify(save), TUTORIAL_KEYS]);
 }
 
 async function navTab(page, label) {
@@ -124,10 +108,13 @@ async function main() {
   let server;
   if (!externalServer) {
     console.log('Starting Vite dev server...');
-    server = spawn('npm', ['run', 'dev'], {
+    server = spawn('npm', ['run', 'dev', '--', '--port', PORT, '--strictPort'], {
       stdio: ['ignore', 'pipe', 'pipe'],
       cwd: ROOT,
+      env: devServerEnv(),
+      detached: true,
     });
+    stopServerWithTest(server);
     server.stdout?.on('data', () => {});
     server.stderr?.on('data', () => {});
     await waitForServer(BASE);
@@ -140,6 +127,8 @@ async function main() {
     deviceScaleFactor: 2,
   });
   const page = await ctx.newPage();
+  // A deployed site (DEV_SERVER_URL) is tested with its real services.
+  if (['localhost', '127.0.0.1'].includes(new URL(BASE).hostname)) await stubOutsideServices(page);
 
   const consoleErrors = [];
   page.on('console', (msg) => {
@@ -157,8 +146,9 @@ async function main() {
     await page.goto(BASE, { waitUntil: 'domcontentloaded' });
     await loadTestSave(page);
     // Second load — Phaser boots with the save in place
-    await page.reload({ waitUntil: 'networkidle' });
-    await wait(4500); // let boot + title transitions settle
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await waitForTitle(page);
+    await wait(500); // let boot + title transitions settle
     await shot(page, 'initial-boot');
 
     // With a slot save present, TitleScene shows "Continue" at canvas (195, 470)
@@ -267,10 +257,6 @@ async function main() {
     console.log('\n=== Done ===');
   } finally {
     await browser.close();
-    if (server) {
-      server.kill('SIGTERM');
-      await wait(500);
-    }
   }
 
   console.log(`\nScreenshots: ${SCREENSHOT_DIR}`);

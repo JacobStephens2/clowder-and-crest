@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { devServerEnv } from './playtestPage.mjs';
 
 export function startPlaytestServer(cwd) {
   const child = spawn(process.execPath, ['--input-type=module', '--eval', `
@@ -12,6 +13,7 @@ export function startPlaytestServer(cwd) {
     process.send(vite.httpServer.address().port);
   `], {
     cwd,
+    env: devServerEnv(),
     detached: true,
     stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
   });

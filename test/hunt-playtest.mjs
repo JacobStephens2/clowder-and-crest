@@ -15,6 +15,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { TUTORIAL_KEYS, countFailedChecks, devServerEnv, stopServerWithTest, stubOutsideServices, waitForTitle } from './helpers/playtestPage.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -22,7 +23,9 @@ const SCREENSHOT_DIR = path.join(__dirname, 'screenshots', 'hunt');
 const SAVE_PATH = path.join(__dirname, 'test_saves/test-save-everything-unlocked.json');
 fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
 
-const BASE = 'http://localhost:3200';
+const PORT = process.env.PLAYTEST_PORT ?? '3200';
+const failedChecks = countFailedChecks();
+const BASE = `http://localhost:${PORT}`;
 let shotIndex = 0;
 
 async function shot(page, label) {
@@ -73,10 +76,13 @@ async function inspectHunt(page) {
 
 async function main() {
   console.log('Starting Vite dev server...');
-  const server = spawn('npm', ['run', 'dev'], {
+  const server = spawn('npm', ['run', 'dev', '--', '--port', PORT, '--strictPort'], {
     stdio: ['ignore', 'pipe', 'pipe'],
     cwd: ROOT,
+    env: devServerEnv(),
+    detached: true,
   });
+  stopServerWithTest(server);
   server.stdout?.on('data', () => {});
   server.stderr?.on('data', () => {});
   await waitForServer(BASE);
@@ -87,10 +93,7 @@ async function main() {
     deviceScaleFactor: 2,
   });
   const page = await ctx.newPage();
-  // Local gameplay tests run without the optional cloud server.
-  if (['localhost', '127.0.0.1'].includes(new URL(BASE).hostname)) {
-    await page.route('**/api/auth/me', route => route.fulfill({ json: { user: null } }));
-  }
+  await stubOutsideServices(page);
 
   const consoleErrors = [];
   page.on('console', (msg) => {
@@ -106,14 +109,14 @@ async function main() {
   try {
     // 1. Boot with test save and skip tutorials
     const save = fs.readFileSync(SAVE_PATH, 'utf-8');
-    await page.addInitScript((s) => {
+    await page.addInitScript(([s, keys]) => {
       localStorage.setItem('clowder_save_slot_1', s);
       localStorage.setItem('clowder_save', s);
-      localStorage.setItem('clowder_hunt_tutorial_v4', '1');
-      localStorage.setItem('clowder_tutorial_shown', '1');
-    }, save);
-    await page.goto(BASE, { waitUntil: 'networkidle' });
-    await wait(4500);
+      for (const k of keys) localStorage.setItem(k, '1');
+    }, [save, TUTORIAL_KEYS]);
+    await page.goto(BASE, { waitUntil: 'domcontentloaded' });
+    await waitForTitle(page);
+    await wait(500);
 
     // 2. Launch HuntScene directly via debug hook
     console.log('\n=== Launching HuntScene (easy difficulty) ===');
@@ -289,15 +292,14 @@ async function main() {
     await shot(page, 'mid-gameplay');
   } finally {
     await browser.close();
-    server.kill('SIGTERM');
-    await wait(500);
   }
 
   console.log('\n========== SUMMARY ==========');
   console.log(`Console errors: ${consoleErrors.length}`);
   consoleErrors.forEach((e) => console.log('  -', e));
   console.log(`\nScreenshots: ${SCREENSHOT_DIR}`);
-  process.exit(consoleErrors.length > 0 ? 1 : 0);
+  console.log(`Failed checks: ${failedChecks()}`);
+  process.exit(consoleErrors.length > 0 || failedChecks() > 0 ? 1 : 0);
 }
 
 main().catch((e) => {

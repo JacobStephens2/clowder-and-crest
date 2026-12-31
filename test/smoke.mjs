@@ -16,12 +16,14 @@ import { setTimeout as wait } from 'node:timers/promises';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { devServerEnv, stopServerWithTest, stubOutsideServices } from './helpers/playtestPage.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SCREENSHOT_DIR = path.join(__dirname, 'screenshots', 'smoke');
 fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
 
-const BASE = process.env.DEV_SERVER_URL ?? 'http://localhost:3200';
+const PORT = process.env.PLAYTEST_PORT ?? '3200';
+const BASE = process.env.DEV_SERVER_URL ?? `http://localhost:${PORT}`;
 const externalServer = !!process.env.DEV_SERVER_URL;
 
 const errors = [];
@@ -57,10 +59,13 @@ async function main() {
   let server;
   if (!externalServer) {
     console.log('Starting Vite dev server...');
-    server = spawn('npm', ['run', 'dev'], {
+    server = spawn('npm', ['run', 'dev', '--', '--port', PORT, '--strictPort'], {
       stdio: ['ignore', 'pipe', 'pipe'],
       cwd: path.resolve(__dirname, '..'),
+      env: devServerEnv(),
+      detached: true,
     });
+    stopServerWithTest(server);
     server.stdout?.on('data', () => {});
     server.stderr?.on('data', () => {});
     await waitForServer(BASE);
@@ -76,10 +81,8 @@ async function main() {
     localStorage.clear();
   });
   const page = await ctx.newPage();
-  // Local gameplay tests run without the optional cloud server.
-  if (['localhost', '127.0.0.1'].includes(new URL(BASE).hostname)) {
-    await page.route('**/api/auth/me', route => route.fulfill({ json: { user: null } }));
-  }
+  // A deployed site (DEV_SERVER_URL) is tested with its real services.
+  if (['localhost', '127.0.0.1'].includes(new URL(BASE).hostname)) await stubOutsideServices(page);
 
   let ignoreFailures = false;
   page.on('console', (msg) => {
@@ -187,10 +190,6 @@ async function main() {
     logResult('Canvas present after reload', reloaded);
   } finally {
     await browser.close();
-    if (server) {
-      server.kill('SIGTERM');
-      await wait(500);
-    }
   }
 
   console.log('\n========== SUMMARY ==========');

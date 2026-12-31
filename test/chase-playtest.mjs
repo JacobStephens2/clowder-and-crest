@@ -24,6 +24,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { TUTORIAL_KEYS, countFailedChecks, devServerEnv, stubOutsideServices, waitForTitle } from './helpers/playtestPage.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -31,7 +32,9 @@ const SCREENSHOT_DIR = path.join(__dirname, 'screenshots', 'chase');
 const SAVE_PATH = path.join(__dirname, 'test_saves/test-save-everything-unlocked.json');
 fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
 
-const BASE = 'http://localhost:3200';
+const PORT = process.env.PLAYTEST_PORT ?? '3200';
+const failedChecks = countFailedChecks();
+const BASE = `http://localhost:${PORT}`;
 const HARD_TIMEOUT_MS = 90_000;
 
 // ── Process-level kill switch ──
@@ -137,18 +140,11 @@ async function inspectChase(page) {
 async function loadTestSave(page) {
   const save = JSON.parse(fs.readFileSync(SAVE_PATH, 'utf-8'));
   save.flags = { ...save.flags, tutorial_complete: true, clowder_intro_shown: true };
-  await page.evaluate((s) => {
+  await page.evaluate(([s, keys]) => {
     localStorage.setItem('clowder_save_slot_1', s);
     localStorage.setItem('clowder_save', s);
-    // Pre-dismiss tutorial overlays including the new v3 chase tutorial (dog pack)
-    const keys = [
-      'clowder_tutorial_shown',
-      'clowder_chase_tutorial_v3',
-      'clowder_chase_tutorial_v2',
-      'clowder_chase_tutorial',
-    ];
     for (const k of keys) localStorage.setItem(k, '1');
-  }, JSON.stringify(save));
+  }, [JSON.stringify(save), TUTORIAL_KEYS]);
 }
 
 /**
@@ -179,9 +175,10 @@ async function main() {
   console.log('Starting Vite dev server...');
   // detached:true makes the child its own process group leader, which lets us
   // later kill -<pgid> to take down npm AND its vite grandchild together.
-  server = spawn('npm', ['run', 'dev'], {
+  server = spawn('npm', ['run', 'dev', '--', '--port', PORT, '--strictPort'], {
     stdio: ['ignore', 'pipe', 'pipe'],
     cwd: ROOT,
+    env: devServerEnv(),
     detached: true,
   });
   server.stdout?.on('data', () => {});
@@ -194,6 +191,7 @@ async function main() {
     deviceScaleFactor: 2,
   });
   const page = await ctx.newPage();
+  await stubOutsideServices(page);
 
   const consoleErrors = [];
   page.on('console', (msg) => {
@@ -213,8 +211,9 @@ async function main() {
     // ── 1. Boot the test save ──
     await page.goto(BASE, { waitUntil: 'domcontentloaded' });
     await loadTestSave(page);
-    await page.reload({ waitUntil: 'networkidle' });
-    await wait(4000);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await waitForTitle(page);
+    await wait(500);
 
     // ── 2. EASY: verify single Tracker dog ──
     console.log('\n=== Easy difficulty: 1 Tracker only ===');
@@ -442,7 +441,8 @@ async function main() {
   consoleErrors.forEach((e) => console.log('  -', e));
   console.log(`\nScreenshots: ${SCREENSHOT_DIR}`);
   clearTimeout(hardKill);
-  process.exit(consoleErrors.length > 0 ? 1 : 0);
+  console.log(`Failed checks: ${failedChecks()}`);
+  process.exit(consoleErrors.length > 0 || failedChecks() > 0 ? 1 : 0);
 }
 
 main().catch((e) => {
