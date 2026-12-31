@@ -1,4 +1,4 @@
-.street{position:absolute;inset:0;overflow:auto;background:#120a24e8;display:grid;padding:14px 12px 30px;align-items:center;overscroll-behavior:contain;touch-action:pan-y}
+.street{position:absolute;inset:0;overflow:auto;background:#120a24e8;display:grid;grid-template-columns:minmax(0,1fr);padding:14px 12px 30px;align-items:center;overscroll-behavior:contain;touch-action:pan-y}
 .street[hidden]{display:none}
 .houses{display:grid;grid-template-columns:repeat(auto-fit,minmax(262px,1fr));gap:18px 16px;max-width:1180px;margin:auto;width:100%}
 .house h3{margin:0 -6px;height:52px;display:grid;place-items:end center;padding-bottom:8px;font-size:21px;color:#ffe3a0;clip-path:polygon(12% 0,88% 0,100% 100%,0 100%);background:#8c4a48}

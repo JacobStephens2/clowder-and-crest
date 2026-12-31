@@ -141,7 +141,7 @@ export const terrace = (w: number, place: number): Shape => keep(`terrace${w}/${
     k.box('stone', '#a298a8', .9, 13, .5, x, -13.5, D / 2 - .25);
     // Cloth and ivy down the wall: on a tall screen it fills the lower third.
     if (k.rand() < .75) k.banner(x, -4.6, D / 2 + .06, k.pick(PALETTE.cloth), .9, 2.6);
-    for (let i = 0; i < 16; i++) k.ball('flat', k.shade(place === 2 ? '#7f97a8' : place === 1 ? '#8a5a3c' : '#4d6b50', .06), k.range(.18, .36), x + k.range(1, 1.5) + (i % 2) * k.range(2, 2.8), -.7 - k.rand() * k.rand() * 3.2, D / 2 - .2);
+    for (let i = 0; i < 16; i++) k.ball('flat', k.shade(place === 2 ? '#54706a' : place === 1 ? '#8a5a3c' : '#4d6b50', .06), k.range(.18, .36), x + k.range(1, 1.5) + (i % 2) * k.range(2, 2.8), -.7 - k.rand() * k.rand() * 3.2, D / 2 - .2);
     if (x + 2.5 > w / 2 - 1) continue;
     k.box('flat', '#2c2030', 1.7, 2.1, .1, x + 2.5, -4.6, D / 2 - .32);
     for (const a of [-1, 1]) for (const b of [0, 1]) k.box('glow', k.rand() < .7 ? k.pick(['#ffb14a', '#ffc870', '#f59a3c']) : '#4a3a58', .66, .84, .06, x + 2.5 + a * .38, -4.45 + b * .95, D / 2 - .26);

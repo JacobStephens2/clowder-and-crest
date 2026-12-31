@@ -97,6 +97,8 @@ export class View {
   readonly bits = new Bits();
   private readonly lens: FreeView = { kind: 'free', fov: 26, position: new THREE.Vector3(), target: new THREE.Vector3() };
   private readonly weld = new Weld();
+  /** What never moves during a round is stamped once, when the round begins. */
+  private readonly fixed = new Weld();
   private readonly rats = new Rats();
   private readonly root = new THREE.Group();
   private readonly places: (THREE.Group | undefined)[] = [];
@@ -124,7 +126,7 @@ export class View {
   private readonly gold = new THREE.Color('#ffd35a');
 
   constructor(private readonly calm: boolean) {
-    this.root.add(this.weld.group, this.rats.mesh, this.bits.mesh);
+    this.root.add(this.fixed.group, this.weld.group, this.rats.mesh, this.bits.mesh);
     this.stage = { group: this.root, view: this.lens, mood: MOODS[0], flames: this.flames, keep: true, moon: MOONS[0], shadow: { center: new THREE.Vector3(6, 3, 0), size: 13 } };
   }
   private puppet(key: string, breed: Breed, height: number): Puppet {
@@ -166,6 +168,7 @@ export class View {
     }
     this.ghosts = []; this.leavers = []; this.rings = []; this.flashes = []; this.trail = []; this.old = []; this.bounce.clear();
     this.focus = null; this.path = []; this.pull = { x: 0, y: 0 };
+    this.build(round);
     world3d.refreshShadows();
   }
   jolt(k: number): void { if (!this.calm) this.kick = Math.min(1.1, this.kick + k); }
@@ -229,7 +232,7 @@ export class View {
     for (const p of this.puppets.values()) p.mesh.visible = false;
     this.rats.turn = this.turn * .8;
     w.begin(); this.rats.begin(); this.bits.begin(go);
-    this.fixtures(round, k, go);
+    this.workings(round, k, go);
     const flying = round.cats.find(c => c.state !== 'gone')?.thing;
     let fire = 0;
     for (const f of this.flames) f.on = false;
@@ -264,8 +267,9 @@ export class View {
     this.camera(round, delta);
     if (round.moving || this.ghosts.length) world3d.refreshShadows();
   }
-  private fixtures(round: Round, k: number, go: number): void {
-    const w = this.weld, p = round.level.place;
+  private build(round: Round): void {
+    const w = this.fixed, p = round.level.place;
+    w.begin();
     for (const [a, b] of round.ground) {
       // The wall runs on past the edge of what physics needs, so no picture shows where it stops too soon.
       const left = a < -10 ? -26 : a;
@@ -284,6 +288,11 @@ export class View {
       else if (q[0] === 'swing') for (const s of [-1, 1]) w.stamp(S.hook(q[2]), q[1] + s * (q[4] / 2 - .15), q[2]);
       else if (q[0] === 'wheel') w.stamp(S.leg(q[2], 3), q[1], q[2], -1);
     }
+    w.stamp(S.sling, SLING.x, 0);
+    w.end();
+  }
+  private workings(round: Round, k: number, go: number): void {
+    const w = this.weld;
     for (const q of round.wheels) w.stamp(S.wheel(q.r, q.paddles.length), q.x, q.y, 0, mix(q.pa, q.a, k));
     for (const r of round.ropes) {
       if (r.cut) { w.stamp(S.rope, r.ax, r.ay - .5, 0, Math.sin(this.clock * 5) * .12); continue; }
@@ -292,8 +301,7 @@ export class View {
       const dx = r.ax - bx, dy = r.ay - by, l = Math.hypot(dx, dy);
       w.stamp(r.chain ? S.chain : S.rope, (bx + r.ax) / 2, (by + r.ay) / 2, 0, Math.atan2(dy, dx) - Math.PI / 2, 1, l);
     }
-    // The sling, and its band around the waiting cat.
-    w.stamp(S.sling, SLING.x, 0);
+    // The band around the waiting cat.
     let x = this.pull.x, y = this.pull.y;
     if (this.recoil > .02) { this.sprung += go; const q = Math.cos(this.sprung * 34) * this.recoil; x = this.recoilX * q; y = this.recoilY * q; this.recoil *= Math.exp(-go * 6); }
     const bx = SLING.x + x - .3, by = SLING.y + y - .1;
@@ -428,11 +436,12 @@ export class View {
     else if (this.shot === 'win' && this.focus) { at.x = this.focus.x; at.y = this.focus.y + .6; at.h = tall ? 13 : 8; }
     else {
       this.fit(b.left + (tall ? .3 : 0), b.right, b.top);
+      // A cat that has flown past the rats is let go: the town is where things still happen.
       if (this.shot === 'fly' && cat && cat.x > 2.5) {
         // Close in on the town as the cat arrives.
         const whole = { ...at };
-        const l = Math.min(cat.x - 1.6, b.right - 6.2), top = Math.max(b.top - .6, cat.y + 1.2);
-        this.fit(clamp(l, 0, 7), Math.max(b.right, cat.x + 1.5), top);
+        const l = Math.min(cat.x - 1.6, b.right - 6.2), top = clamp(cat.y + 1.2, b.top - .6, b.top + 2);
+        this.fit(clamp(l, 0, 7), clamp(cat.x + 1.5, b.right, b.right + 1), top);
         const q = clamp((cat.x - 2.5) / 3.5, 0, 1);
         at.x = mix(whole.x, at.x, q); at.y = mix(whole.y, at.y, q); at.h = mix(whole.h, at.h, q);
       }

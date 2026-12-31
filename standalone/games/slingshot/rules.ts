@@ -81,19 +81,19 @@ export const BREEDS: Record<string, Breed> = { w: 'wildcat', b: 'russian_blue', 
 
 interface Stuff { density: number; friction: number; bounce: number; min: number; hp: number; burn: number; weight: number }
 const STUFF: Partial<Record<Kind, Stuff>> = {
-  wood: { density: 1, friction: .7, bounce: .05, min: 6.5, hp: 11, burn: 170, weight: 1 },
-  swing: { density: 1, friction: .8, bounce: .05, min: 9, hp: 20, burn: 170, weight: 1 },
-  stone: { density: 2.6, friction: .85, bounce: .02, min: 13, hp: 24, burn: 0, weight: 2 },
-  glass: { density: .9, friction: .55, bounce: .05, min: 2.6, hp: .4, burn: 0, weight: .9 },
-  ice: { density: 1, friction: .06, bounce: .03, min: 5, hp: 3, burn: 40, weight: 1 },
-  hay: { density: .45, friction: .9, bounce: 0, min: 6, hp: 9, burn: 95, weight: .5 },
-  barrel: { density: 1.3, friction: .5, bounce: .2, min: 9, hp: 15, burn: 170, weight: 1.6 },
-  keg: { density: 1, friction: .6, bounce: .1, min: 5.5, hp: .5, burn: 26, weight: 1 },
-  rat: { density: .7, friction: .75, bounce: .1, min: 3.4, hp: .8, burn: 22, weight: .45 },
+  wood: { density: 1, friction: .7, bounce: .05, min: 10, hp: 19, burn: 170, weight: 1 },
+  swing: { density: 1, friction: .8, bounce: .05, min: 16, hp: 38, burn: 170, weight: 1 },
+  stone: { density: 2.6, friction: .85, bounce: .02, min: 24, hp: 46, burn: 0, weight: 4 },
+  glass: { density: .9, friction: .55, bounce: .05, min: 4.4, hp: .4, burn: 0, weight: .9 },
+  ice: { density: 1, friction: .06, bounce: .03, min: 8.5, hp: 5.5, burn: 40, weight: 1 },
+  hay: { density: .45, friction: .9, bounce: 0, min: 12, hp: 17, burn: 95, weight: .5 },
+  barrel: { density: 1.3, friction: .5, bounce: .2, min: 16, hp: 28, burn: 170, weight: 1.6 },
+  keg: { density: 1, friction: .6, bounce: .1, min: 8.5, hp: .5, burn: 26, weight: 1 },
+  rat: { density: .7, friction: .75, bounce: .1, min: 5.6, hp: .8, burn: 22, weight: .45 },
   cat: { density: 3.4, friction: .5, bounce: .12, min: 1e9, hp: 1e9, burn: 0, weight: 1.35 },
-  lantern: { density: 1.2, friction: .6, bounce: .1, min: 2.5, hp: .1, burn: 0, weight: .8 },
+  lantern: { density: 1.2, friction: .6, bounce: .1, min: 4, hp: .1, burn: 0, weight: .8 },
   bell: { density: 2, friction: .4, bounce: .3, min: 1e9, hp: 1e9, burn: 0, weight: 2.2 },
-  icicle: { density: 2, friction: .4, bounce: 0, min: 2, hp: .1, burn: 0, weight: 1.6 },
+  icicle: { density: 2, friction: .4, bounce: 0, min: 3.5, hp: .1, burn: 0, weight: 1.6 },
 };
 const STILL: Kind[] = ['ledge', 'ramp', 'awning', 'paddle', 'ground'];
 /** Matter can hand a moved body's speed on to whatever rides it; its type list does not know that yet. */
@@ -120,7 +120,8 @@ export class Round {
   private after: (() => void)[] = [];
   private live = false;
   private calm = 0; private waited = 0; private buffered = 0;
-  private ended = false;
+  /** While Matter reports a fresh contact its speeds still cover half a step. */
+  private mid = 1;
   private nextId = 1;
   readonly right: number;
   readonly ground: [number, number][];
@@ -133,7 +134,7 @@ export class Round {
     this.queue = [...level.cats].map(c => BREEDS[c]);
     this.engine = Engine.create({ positionIterations: 8, velocityIterations: 7, constraintIterations: 4 });
     this.engine.gravity.y = PULL / 277.7778 / .001;
-    Events.on(this.engine, 'collisionStart', e => { for (const p of e.pairs) this.touch(p, true); });
+    Events.on(this.engine, 'collisionStart', e => { this.mid = 2; for (const p of e.pairs) this.touch(p, true); this.mid = 1; });
     Events.on(this.engine, 'collisionActive', e => { for (const p of e.pairs) this.touch(p, false); });
     this.ground = level.ground ?? [[-14, 16.5]];
     this.right = Math.max(...this.ground.map(g => g[1]));
@@ -154,7 +155,7 @@ export class Round {
   private make(kind: Kind, body: Matter.Body, w: number, h: number, round: boolean): Thing {
     const s = STUFF[kind];
     const t: Thing = { id: this.nextId++, kind, body, w, h, round, x: 0, y: 0, a: 0, px: 0, py: 0, pa: 0, hp: s?.hp ?? 1, alive: true, fire: 0, burnFor: s?.burn ?? 0, heat: 0, pause: 0 };
-    if (w * h < .5 && kind === 'wood') t.hp *= .6;
+    if (w * h < .95 && kind === 'wood') t.hp *= .6;
     this.by.set(body.id, t);
     this.things.push(t);
     Composite.add(this.engine.world, body);
@@ -320,7 +321,7 @@ export class Round {
     } else if (c.breed === 'maine_coon') {
       this.push(t, v.x * .12, -25); c.power = 3; c.slam = true;
     } else if (c.breed === 'tuxedo') {
-      this.blast(t.x, t.y, 3.3, 11, 9, true);
+      this.blast(t.x, t.y, 3.3, 11, 18, true);
       this.push(t, v.x * .5, 6);
     } else {
       this.push(t, Math.sign(v.x || 1) * Math.max(Math.abs(v.x), 7.5), 10.5); c.springs = 3; c.power = 1.5;
@@ -398,7 +399,7 @@ export class Round {
     this.advance();
     this.mind();
   }
-  private speedOf(t: Thing): { x: number; y: number } { return { x: t.body.velocity.x / V, y: -t.body.velocity.y / V }; }
+  private speedOf(t: Thing): { x: number; y: number } { const k = this.mid / V; return { x: t.body.velocity.x * k, y: -t.body.velocity.y * k }; }
   private push(t: Thing, vx: number, vy: number): void { Body.setVelocity(t.body, { x: vx * V, y: -vy * V }); }
   private place(t: Thing): void { t.x = t.body.position.x / U; t.y = -t.body.position.y / U; t.a = -t.body.angle; }
   private sync(): void { for (const t of this.things) { t.px = t.x; t.py = t.y; t.pa = t.a; this.place(t); } }
@@ -559,7 +560,7 @@ export class Round {
     if (!t.alive) return;
     this.drop(t);
     this.link('boom', t.x, t.y);
-    this.blast(t.x, t.y, 3.1, 13, 34, false);
+    this.blast(t.x, t.y, 3.1, 13, 68, false);
   }
   /** Throw everything outwards. `harm` is what a thing at the middle suffers. */
   private blast(x: number, y: number, radius: number, kick: number, harm: number, gentle: boolean): void {
@@ -577,7 +578,7 @@ export class Round {
       const s = clamp(m, 0, 15);
       this.push(t, v.x + dx / l * s, v.y + dy / l * s);
       Body.setAngularVelocity(t.body, t.body.angularVelocity + (this.rand() - .5) * .12 * k);
-      if (t.kind === 'rat') { if (k > (gentle ? .3 : .2)) this.strike(t, gentle ? 6 : 12, true); }
+      if (t.kind === 'rat') { if (k > (gentle ? .3 : .2)) this.strike(t, gentle ? 11 : 24, true); }
       else if (t.kind === 'bell') this.ring(t);
       else if (t.kind !== 'cat') { this.strike(t, harm * k, true); if (!gentle && t.burnFor && t.kind !== 'wood' && t.kind !== 'ice' && t.alive) { t.heat += (t.kind === 'keg' ? 500 : 100) * k; if (t.heat > 40) this.ignite(t); } }
     }
@@ -608,7 +609,7 @@ export class Round {
         else if (!t.body.isStatic) {
           const v = this.speedOf(t);
           this.push(t, v.x + Math.sign(t.x - w.x || 1) * 1.1, v.y + 1.3);
-          if (t.kind === 'ice') this.strike(t, 6.5, true);
+          if (t.kind === 'ice') this.strike(t, 13, true);
         }
       }
     }
@@ -629,9 +630,9 @@ export class Round {
     if (t.kind === 'rat') {
       if (blow < s.min || t.pause && t.rat !== 'plain') return false;
       if (t.rat === 'plain') { this.kill(t, false); return true; }
-      if (t.rat === 'bucket' && blow < 5) return false;
-      if (t.rat === 'king' && blow < 5.5) return false;
-      t.hp -= wild && blow > 10 || blow > 15 ? 2 : 1;
+      if (t.rat === 'bucket' && blow < 8.5) return false;
+      if (t.rat === 'king' && blow < 9.5) return false;
+      t.hp -= wild && blow > 20 || blow > 19 ? 2 : 1;
       t.pause = 24;
       if (t.hp <= 0) { this.kill(t, false); return true; }
       if (t.rat === 'bucket') t.rat = 'plain';
@@ -661,27 +662,27 @@ export class Round {
     const at = pair.collision.supports[0] ?? a.body.position;
     if (first) {
       const va = a.body.isStatic ? { x: 0, y: 0 } : a.body.velocity, vb = b.body.isStatic ? { x: 0, y: 0 } : b.body.velocity;
-      const blow = Math.abs((va.x - vb.x) * nx + (va.y - vb.y) * ny) / V;
+      const blow = Math.abs((va.x - vb.x) * nx + (va.y - vb.y) * ny) / V * this.mid;
       const px = at.x / U, py = -at.y / U;
-      if (blow > 2.2) this.events.push({ t: 'hit', kind: cat ? (cat.thing === a ? b : a).kind : a.kind === 'ground' ? b.kind : a.kind, x: px, y: py, power: blow, cat: !!cat });
+      if (blow > 4.4) this.events.push({ t: 'hit', kind: cat ? (cat.thing === a ? b : a).kind : a.kind === 'ground' ? b.kind : a.kind, x: px, y: py, power: blow / 2, cat: !!cat });
       for (const [t, o] of [[a, b], [b, a]] as const) {
         if (o.kind === 'awning' && !t.body.isStatic) this.throwBack(t, o, pair);
-        if (t.kind === 'bell' && blow > 2) this.after.push(() => this.ring(t));
-        if (t.kind === 'icicle' && t.body.isStatic) { if (blow > 2) this.after.push(() => this.loosen(t)); continue; }
+        if (t.kind === 'bell' && blow > 4) this.after.push(() => this.ring(t));
+        if (t.kind === 'icicle' && t.body.isStatic) { if (blow > 4) this.after.push(() => this.loosen(t)); continue; }
         if (STILL.includes(t.kind) || t.kind === 'cat') continue;
         if (t.kind === 'lantern' && t.swinging && o.kind !== 'cat') continue;
         const c = cat && cat.thing === o ? cat : null;
         if (c && t.kind === 'rat') {
           // Whatever a cat touches with any speed at all, a cat has caught.
-          const v = Math.hypot(o.body.velocity.x - t.body.velocity.x, o.body.velocity.y - t.body.velocity.y) / V;
-          if (t.rat === 'plain' ? v > 1.2 : v > 3 && !t.pause) {
-            if (this.strike(t, 9)) pair.isActive = false;
+          const v = Math.hypot(o.body.velocity.x - t.body.velocity.x, o.body.velocity.y - t.body.velocity.y) / V * this.mid;
+          if (t.rat === 'plain' ? v > 1.6 : v > 5 && !t.pause) {
+            if (this.strike(t, 18)) pair.isActive = false;
             else { const w = this.speedOf(o); this.after.push(() => { if (t.alive) this.push(t, clamp(w.x * .5, -6, 6), 4); }); }
           }
           continue;
         }
         const weight = o.body.isStatic ? 1 : Math.sqrt(STUFF[o.kind]!.weight * clamp(o.w * o.h, .5, 2.2));
-        const force = blow * clamp(weight, .4, 2) * (c?.power ?? 1);
+        const force = blow * clamp(weight, .4, 3) * (c?.power ?? 1);
         if (this.strike(t, force)) {
           pair.isActive = false;
           if (c) { const v = c.thing.body.velocity; const k = c.power > 1.8 ? .86 : t.kind === 'glass' ? .82 : .6; const w = { x: v.x * k, y: v.y * k }; this.after.push(() => { if (c.thing.alive) Body.setVelocity(c.thing.body, w); }); }
@@ -710,7 +711,7 @@ export class Round {
     c.touched = true;
     if (c.slam) {
       c.slam = false;
-      this.after.push(() => { this.blast(t.x, t.y - .4, 2.7, 7.5, 17, true); c.power = 1; });
+      this.after.push(() => { this.blast(t.x, t.y - .4, 2.7, 7.5, 34, true); c.power = 1; });
       this.events.push({ t: 'hit', kind: 'stone', x: t.x, y: t.y - .4, power: 26, cat: true });
     }
     const v = this.speedOf(t);

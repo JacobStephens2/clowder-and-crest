@@ -25,7 +25,9 @@ const FIRST = new Map<Breed, number>();
 LEVELS.forEach((l, i) => { for (const c of l.cats) if (!FIRST.has(BREEDS[c])) FIRST.set(BREEDS[c], i); });
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 
-function create(host: Host) {
+function create(shell: Host) {
+  // One word at a time: a triple must not be printed over its double.
+  const host: Host = Object.assign(Object.create(shell) as Host, { say: (text: string, tone?: 'good' | 'bad' | 'plain') => { document.querySelectorAll('.word').forEach(e => e.remove()); shell.say(text, tone); } });
   const { store, sound, input } = host;
   const stars = store.get<number[]>('stars', []);
   const losses = store.get<number[]>('losses', []);
@@ -39,7 +41,7 @@ function create(host: Host) {
   let drag: Touch | null = null;
   let aim = { x: 0, y: 0 };
   let keys = { angle: .5, power: .8, on: false };
-  let demo = 0, flungOnce = stars.length > 0;
+  let demo = 0, show = { x: .8, y: .4 }, flungOnce = stars.length > 0;
   const quiet = new Map<string, number>();
   view.show(round);
 
@@ -79,6 +81,9 @@ function create(host: Host) {
     won = false; stop = 0; owed = 0; speed = 1; closing = 0; close = false; phaseFor = 0; clock = 0; drag = null; aim = { x: 0, y: 0 }; keys.on = false;
     view.show(round); view.reframe(cut); view.shot = 'look';
     const first = [...FIRST].find(([, at]) => at === index);
+    // The ghostly finger draws a shot that really works.
+    const rat = round.nearest(SLING.x, SLING.y, 99);
+    for (let a = .05; a < 1 && index === 0 && rat; a += .02) { const e = round.path(Math.cos(a) * .92, Math.sin(a) * .92).pop(); if (e && Math.hypot(e.x - rat.x, e.y - rat.y) < .8) { show = { x: Math.cos(a) * .92, y: Math.sin(a) * .92 }; break; } }
     host.hint(round.level.hint ?? null);
     if (first && index) host.say(`${NAMES[first[0]]}!`, 'good');
   }
@@ -240,7 +245,7 @@ function create(host: Host) {
         demo += delta;
         const u = (demo % 2.4) / 2.4, q = u < .2 ? 0 : u < .62 ? (1 - Math.cos((u - .2) / .42 * Math.PI)) / 2 : u < .84 ? 1 : 0;
         const full = clamp(Math.min(innerWidth, innerHeight) * .34, 84, 170);
-        const dx = -full * .86 * q, dy = full * .4 * q;
+        const dx = -full * show.x * q, dy = full * show.y * q;
         const x = innerWidth * .56, y = innerHeight * .72 - full * .2;
         finger.hidden = u > .9;
         finger.style.transform = `translate(${x + dx}px,${y + dy}px) scale(${u < .2 ? 1.5 - u * 2.5 : u > .84 ? 1.4 : 1})`;
