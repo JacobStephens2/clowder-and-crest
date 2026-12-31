@@ -78,10 +78,10 @@ if (mode === 'search') for (let i = from; i <= to; i++) {
   const want = i <= 4 ? [1, .97, .85] : i <= 10 ? [1, .85, .55] : i <= 30 ? [.95, .75, .4] : [.92, .68, .32];
   for (let k = 0; k < Number(argv[4] ?? 12); k++) {
     const L = { ...LEVELS[i - 1], seed: i + k * 100 };
-    const a = tally(L, 'good', tries), b = tally(L, 'usual', tries), c = tally(L, 'careless', tries);
+    const a = tally(L, 'good', tries), b = tally(L, 'usual', tries, true), c = tally(L, 'careless', tries);
     const secs = b.secs || 60;
     const score = -Math.abs(a.win - want[0]) * 2 - Math.max(0, want[1] - b.win) * 3 - Math.max(0, b.win - want[1]) * .6 - Math.max(0, want[2] - c.win) * 1.5
-      - (a.stall + b.stall + c.stall) * .15 - Math.max(0, 20 - secs) * .03 - Math.max(0, secs - 60) * .02 + Math.min(1, b.near) * .15 + Math.min(2, b.bop) * .1 + b.ready * .3 - Math.max(0, b.dull - 7) * .03;
+      - b.unfair * .12 - (a.stall + b.stall + c.stall) * .15 - Math.max(0, 20 - secs) * .03 - Math.max(0, secs - 60) * .02 + Math.min(1, b.near) * .15 + Math.min(2, b.bop) * .1 + b.ready * .3 - Math.max(0, b.dull - 7) * .03;
     if (score > best.score) best = { score, seed: L.seed, note: `${pc(a.win)} ${pc(b.win)} ${pc(c.win)} secs ${secs.toFixed(0)} near ${b.near.toFixed(1)} bop ${b.bop.toFixed(1)}` };
   }
   console.log(i, best.seed, best.score.toFixed(2), best.note);
