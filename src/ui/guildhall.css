@@ -247,7 +247,6 @@
 @media (min-width:960px) and (min-height:600px) {
   body.world3d.at-home .hall-room { background:none; border-color:#906744; box-shadow:0 0 0 1px #201413,0 10px 32px #0b050766; padding:0; }
   body.world3d.at-home .hall-tabs { background:#241b19; border-bottom:var(--brass); }
-  body.world3d.at-home :is(.hall-backdrop,.hall-item,.hall-locked img) { display:none; }
+  /* At this size the painted rooms are finer than the built ones, so they stay in the frame and the 3D house stands around them. */
   body.world3d.at-home .hall-title { text-shadow:0 2px 0 #140d16,0 0 10px #140d16,0 0 18px #140d16; }
-  body.world3d.at-home .hall-locked { background:#160e11d9; }
 }
