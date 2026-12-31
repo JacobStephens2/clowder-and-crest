@@ -21,7 +21,8 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SCREENSHOT_DIR = path.join(__dirname, 'screenshots', 'smoke');
 fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
 
-const BASE = process.env.DEV_SERVER_URL ?? 'http://localhost:3200';
+const PORT = process.env.PLAYTEST_PORT ?? '3200';
+const BASE = process.env.DEV_SERVER_URL ?? `http://localhost:${PORT}`;
 const externalServer = !!process.env.DEV_SERVER_URL;
 
 const errors = [];
@@ -57,7 +58,7 @@ async function main() {
   let server;
   if (!externalServer) {
     console.log('Starting Vite dev server...');
-    server = spawn('npm', ['run', 'dev'], {
+    server = spawn('npm', ['run', 'dev', '--', '--port', PORT, '--strictPort'], {
       stdio: ['ignore', 'pipe', 'pipe'],
       cwd: path.resolve(__dirname, '..'),
     });

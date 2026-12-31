@@ -18,7 +18,7 @@ const page = await ctx.newPage();
 page.on('pageerror', (e) => console.log('[PAGEERROR]', e.message));
 
 try {
-  await page.goto('http://localhost:3200/', { waitUntil: 'load' });
+  await page.goto(`http://localhost:${process.env.PLAYTEST_PORT ?? '3200'}/`, { waitUntil: 'load' });
   await page.evaluate(() => localStorage.clear());
   await page.reload({ waitUntil: 'load' });
   await page.waitForSelector('#game-container canvas', { timeout: 8000 });

@@ -21,7 +21,8 @@ const TEST_SAVE_PATH = path.join(__dirname, 'test_saves/test-save-everything-unl
 
 fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
 
-const BASE = process.env.DEV_SERVER_URL ?? 'http://localhost:3200';
+const PORT = process.env.PLAYTEST_PORT ?? '3200';
+const BASE = process.env.DEV_SERVER_URL ?? `http://localhost:${PORT}`;
 const externalServer = !!process.env.DEV_SERVER_URL;
 
 let shotIndex = 0;
@@ -124,7 +125,7 @@ async function main() {
   let server;
   if (!externalServer) {
     console.log('Starting Vite dev server...');
-    server = spawn('npm', ['run', 'dev'], {
+    server = spawn('npm', ['run', 'dev', '--', '--port', PORT, '--strictPort'], {
       stdio: ['ignore', 'pipe', 'pipe'],
       cwd: ROOT,
     });

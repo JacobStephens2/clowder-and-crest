@@ -22,7 +22,8 @@ const SCREENSHOT_DIR = path.join(__dirname, 'screenshots', 'hunt');
 const SAVE_PATH = path.join(__dirname, 'test_saves/test-save-everything-unlocked.json');
 fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
 
-const BASE = 'http://localhost:3200';
+const PORT = process.env.PLAYTEST_PORT ?? '3200';
+const BASE = `http://localhost:${PORT}`;
 let shotIndex = 0;
 
 async function shot(page, label) {
@@ -73,7 +74,7 @@ async function inspectHunt(page) {
 
 async function main() {
   console.log('Starting Vite dev server...');
-  const server = spawn('npm', ['run', 'dev'], {
+  const server = spawn('npm', ['run', 'dev', '--', '--port', PORT, '--strictPort'], {
     stdio: ['ignore', 'pipe', 'pipe'],
     cwd: ROOT,
   });

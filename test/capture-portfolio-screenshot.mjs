@@ -27,7 +27,8 @@ const PORTFOLIO_TARGET = '/var/www/stephens.page/screenshots/clowder.stephens.pa
 
 fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
 
-const BASE = 'http://localhost:3200';
+const PORT = process.env.PLAYTEST_PORT ?? '3200';
+const BASE = `http://localhost:${PORT}`;
 const HARD_TIMEOUT_MS = 120_000;
 
 let server;
@@ -79,7 +80,7 @@ async function tap(page, gx, gy) {
 
 async function main() {
   console.log('Starting Vite dev server...');
-  server = spawn('npm', ['run', 'dev'], {
+  server = spawn('npm', ['run', 'dev', '--', '--port', PORT, '--strictPort'], {
     stdio: ['ignore', 'pipe', 'pipe'],
     cwd: ROOT,
     detached: true,

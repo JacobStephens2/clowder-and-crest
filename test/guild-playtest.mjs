@@ -4,7 +4,7 @@
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 
-const url = process.env.DEV_SERVER_URL ?? 'http://localhost:3200/';
+const url = process.env.DEV_SERVER_URL ?? `http://localhost:${process.env.PLAYTEST_PORT ?? '3200'}/`;
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1366, height: 768 }, serviceWorkers: 'block' });
 const errors = [];

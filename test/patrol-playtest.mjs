@@ -22,7 +22,8 @@ const SCREENSHOT_DIR = path.join(__dirname, 'screenshots', 'patrol');
 const SAVE_PATH = path.join(__dirname, 'test_saves/test-save-everything-unlocked.json');
 fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
 
-const BASE = 'http://localhost:3200';
+const PORT = process.env.PLAYTEST_PORT ?? '3200';
+const BASE = `http://localhost:${PORT}`;
 const HARD_TIMEOUT_MS = 90_000;
 
 const hardKill = setTimeout(() => {
@@ -136,7 +137,7 @@ async function launchPatrol(page, difficulty) {
 
 async function main() {
   console.log('Starting Vite dev server...');
-  server = spawn('npm', ['run', 'dev'], {
+  server = spawn('npm', ['run', 'dev', '--', '--port', PORT, '--strictPort'], {
     stdio: ['ignore', 'pipe', 'pipe'],
     cwd: ROOT,
     detached: true,
