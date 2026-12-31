@@ -1,0 +1,13 @@
+/**
+ * Environment for the test dev server. Vite sends the browser's console back to
+ * the terminal when it thinks an AI agent started it, and that sender throws
+ * "send was called before connect" in an endless loop if a page logs an error
+ * before its socket is open. The page then never settles, so hide the agent.
+ */
+export function devServerEnv() {
+  const env = { ...process.env };
+  for (const name of Object.keys(env)) {
+    if (/^(AI_AGENT|CLAUDECODE|CLAUDE_CODE|CURSOR_TRACE_ID|CURSOR_AGENT|GEMINI_CLI|CODEX_.*|ANTIGRAVITY_AGENT|AUGMENT_AGENT|OPENCODE_CLIENT|REPL_ID|COPILOT_.*)$/.test(name)) delete env[name];
+  }
+  return env;
+}

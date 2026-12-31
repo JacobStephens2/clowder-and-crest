@@ -16,6 +16,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { devServerEnv } from './helpers/playtestPage.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SCREENSHOT_DIR = path.join(__dirname, 'screenshots', 'smoke');
@@ -61,6 +62,7 @@ async function main() {
     server = spawn('npm', ['run', 'dev', '--', '--port', PORT, '--strictPort'], {
       stdio: ['ignore', 'pipe', 'pipe'],
       cwd: path.resolve(__dirname, '..'),
+      env: devServerEnv(),
     });
     server.stdout?.on('data', () => {});
     server.stderr?.on('data', () => {});
