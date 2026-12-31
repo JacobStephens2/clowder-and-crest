@@ -72,6 +72,8 @@ async function loadTestSave(page) {
     tutorial_complete: true,
     clowder_intro_shown: true,
   };
+  // Away for a day or more, the Guild Report covers every button.
+  save.lastPlayedTimestamp = Date.now();
   await page.evaluate(([saveJson, keys]) => {
     localStorage.setItem('clowder_save_slot_1', saveJson);
     localStorage.setItem('clowder_and_crest_save', saveJson);
