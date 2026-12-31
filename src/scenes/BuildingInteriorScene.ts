@@ -2,6 +2,16 @@ import Phaser from 'phaser';
 import { eventBus } from '../utils/events';
 import { DPR, GAME_WIDTH, GAME_HEIGHT } from '../utils/constants';
 import { playSfx } from '../systems/SfxManager';
+import { getCurrentPhase } from '../systems/DayTimer';
+import { TouchJoystick } from '../ui/touchJoystick';
+import { getGameState, getWorkedCatIds } from '../main';
+import { mountStage } from '../world3d/mount';
+import { DEFAULT_MOOD } from '../world3d/mood';
+import { storyMood } from '../world3d/storyMood';
+import { world3d } from '../world3d/engine';
+import { INTERIORS } from '../world3d/interiors';
+import type { Room } from '../world3d/interiors/room';
+import '../world3d/interiors/panel.css';
 
 // Building interior scene — a single scene that renders the inside
 // of any town-map building based on the buildingId passed in init
@@ -61,10 +71,27 @@ const BUILDING_INTERIORS: Record<string, BuildingDescription> = {
     bgColor: 0x1a1814,
     accentColor: 0xc4a878,
   },
+  // Only the miniature has a workshop to walk into: with the flat look the
+  // carpenter's door opens the furniture shop straight away.
+  carpenter: {
+    title: 'The Carpenter\u2019s Shop',
+    prose: 'Pine and glue, and curls of shaving that drift against the skirting. Half the furniture in the guildhall was a plank in here once. The other half still is.',
+    bgColor: 0x1a201c,
+    accentColor: 0xd8a468,
+  },
 };
 
 export class BuildingInteriorScene extends Phaser.Scene {
   private buildingId = '';
+  private room: Room | null = null;
+  private card: HTMLElement | null = null;
+  private way: HTMLButtonElement | null = null;
+  private cardTimer = 0;
+  /** When the opening words appeared; 0 once they have made way for the room. */
+  private opened = 0;
+  private phase = '';
+  private keys: Record<'up' | 'down' | 'left' | 'right' | 'w' | 'a' | 's' | 'd', Phaser.Input.Keyboard.Key> | null = null;
+  private stick: TouchJoystick | null = null;
 
   constructor() {
     super({ key: 'BuildingInteriorScene' });
@@ -81,6 +108,8 @@ export class BuildingInteriorScene extends Phaser.Scene {
     this.cameras.main.setZoom(DPR);
     this.cameras.main.centerOn(GAME_WIDTH / 2, GAME_HEIGHT / 2);
     this.cameras.main.fadeIn(280, 10, 9, 8);
+
+    if (this.enterRoom(interior)) return;
 
     // Soft vignette via concentric translucent ovals — sells the
     // "you are inside a stone room" feel without needing per-building
@@ -158,6 +187,131 @@ export class BuildingInteriorScene extends Phaser.Scene {
       this.tweens.killAll();
       this.input.removeAllListeners();
     });
+  }
+
+  // ── the miniature ──
+  private outdoors() {
+    const save = getGameState();
+    this.phase = getCurrentPhase();
+    return { ...DEFAULT_MOOD, ...(save ? storyMood(save, this.phase) : {}) };
+  }
+
+  /** Build the furnished room. False means the plain page should be drawn instead. */
+  private enterRoom(interior: BuildingDescription): boolean {
+    this.room = null;
+    this.stick = null;
+    const build = INTERIORS[this.buildingId];
+    if (!build) return false;
+    // The same cat that walked here across the town map, and whoever else is free.
+    const save = getGameState();
+    const worked = getWorkedCatIds();
+    const free = (save?.cats ?? []).filter(c => !worked.has(c.id) && !save!.stationedCats.some(s => s.catId === c.id));
+    const lead = free[0] ?? save?.cats.find(c => c.isPlayer);
+    const others = free.filter(c => c !== lead);
+    // Each building gets different company, and the company changes daily.
+    const turn = (save?.day ?? 0) + Object.keys(INTERIORS).indexOf(this.buildingId) * 2;
+    const visitors = others.length ? [0, 1].slice(0, others.length).map(i => others[(turn + i) % others.length]) : [];
+    let room: Room | null = null;
+    const stage = mountStage(this, () => {
+      room = build(this.outdoors()).build({ lead: lead?.breed ?? 'wildcat', visitors }, interior.title);
+      return room.stage;
+    });
+    if (!stage || !room) return false;
+    const here: Room = room;
+    this.room = here;
+    here.onFind = spot => {
+      this.say(spot.name, spot.line);
+      playSfx(spot.pose === 'sleep' ? 'purr' : 'tap', 0.22);
+      if (spot.act === 'shop') this.time.delayedCall(1500, () => { if (!this.busy()) eventBus.emit('show-furniture-shop'); });
+    };
+    here.onLeave = () => this.exit();
+
+    this.card = document.createElement('div');
+    this.card.className = 'place-line';
+    this.card.setAttribute('role', 'status');
+    document.getElementById('overlay-layer')?.appendChild(this.card);
+    this.say(interior.title, interior.prose, 11000);
+    this.opened = this.time.now;
+
+    this.stick = new TouchJoystick(this, { homeX: GAME_WIDTH / 2, homeY: 660, activationMinY: 560, cooldownMs: 120, onMoveTick: () => {} });
+    // A page button, because canvas lettering turns to crumbs on a small laptop.
+    this.way = document.createElement('button');
+    this.way.className = 'place-exit';
+    this.way.textContent = 'Step back outside';
+    this.way.addEventListener('click', () => this.exit());
+    document.getElementById('overlay-layer')?.appendChild(this.way);
+    this.stick.bringToTop();
+
+    // A tap walks; a drag is the joystick. They are told apart when the finger lifts.
+    let from: { x: number; y: number } | null = null;
+    this.input.on('pointerdown', (p: Phaser.Input.Pointer, over: unknown[]) => { from = over.length || this.busy() ? null : { x: p.x, y: p.y }; });
+    this.input.on('pointerup', (p: Phaser.Input.Pointer) => {
+      if (!from || Math.hypot(p.x - from.x, p.y - from.y) > 12 * DPR) return;
+      from = null;
+      const at = world3d.toWindow(p.worldX, p.worldY);
+      here.tap(at.x, at.y);
+    });
+    this.keys = this.input.keyboard?.addKeys({ up: 'UP', down: 'DOWN', left: 'LEFT', right: 'RIGHT', w: 'W', a: 'A', s: 'S', d: 'D' }) as typeof this.keys ?? null;
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || document.getElementById('pause-screen')) return;
+      const close = document.querySelector<HTMLButtonElement>('#overlay-layer :is(.menu-overlay, .panel:not(.hidden)) .panel-close');
+      if (close) close.click();
+      else if (!this.busy()) this.exit();
+    };
+    window.addEventListener('keydown', escape);
+
+    eventBus.emit('show-ui');
+    eventBus.emit('set-active-tab', 'town');
+    this.events.once('shutdown', () => {
+      window.removeEventListener('keydown', escape);
+      window.clearTimeout(this.cardTimer);
+      this.card?.remove();
+      this.card = null;
+      this.way?.remove();
+      this.way = null;
+      this.room = null;
+      this.tweens.killAll();
+      this.input.keyboard?.removeAllKeys(true);
+      this.input.removeAllListeners();
+    });
+    return true;
+  }
+
+  /** True while a shop, menu, story or the pause screen covers the room. A stopped
+   *  day clock is no sign of that: it stands still all through a day of rest. */
+  private busy(): boolean {
+    return !!document.querySelector('#pause-screen, #overlay-layer > :not(#status-bar, #bottom-bar, .hidden, .toast, .place-line, .place-exit), .narrative-overlay, .day-transition-overlay');
+  }
+
+  private say(name: string, line: string, linger = 7000): void {
+    if (!this.card) return;
+    const title = document.createElement('b');
+    title.textContent = name;
+    this.card.replaceChildren(title, line);
+    this.opened = 0;
+    this.card.classList.add('open');
+    window.clearTimeout(this.cardTimer);
+    this.cardTimer = window.setTimeout(() => this.card?.classList.remove('open'), linger);
+  }
+
+  update(): void {
+    const room = this.room;
+    if (!room) return;
+    const k = this.keys;
+    const held = this.busy();
+    const on = (...names: (keyof NonNullable<typeof k>)[]) => (!held && k && names.some(n => k[n].isDown) ? 1 : 0);
+    const stick = !held && this.stick?.isActive ? this.stick.currentDir : { dr: 0, dc: 0 };
+    room.push.x = on('right', 'd') - on('left', 'a') || stick.dc;
+    room.push.z = on('down', 's') - on('up', 'w') || stick.dr;
+    if (this.way) {
+      this.way.hidden = held;
+      if (this.card) this.card.hidden = held;
+      const at = world3d.toWindow(GAME_WIDTH / 2, GAME_HEIGHT - 90);
+      Object.assign(this.way.style, { left: `${at.x}px`, top: `${at.y}px` });
+    }
+    // Setting off means the opening words have been read, or never will be.
+    if (this.opened && room.cat.walking && this.time.now - this.opened > 2500) { this.opened = 0; this.card?.classList.remove('open'); }
+    if (getCurrentPhase() !== this.phase) room.relight(this.outdoors());
   }
 
   private exit(): void {

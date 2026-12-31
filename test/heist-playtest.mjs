@@ -4,7 +4,7 @@
 //   3. Rotating a ring's gap to the top flips isSet → true
 //   4. Rotating off the top flips isSet → false
 //   5. Counter-clockwise rotation works (dir=-1)
-//   6. Hard difficulty populates trap notches; easy/medium do not
+//   6. Every unlinked ring has trap notches: one on easy, two or three on hard
 //   7. Triggering a trap notch resets the ring to startRotation
 //   8. Linked rings update their isSet when the partner rotates
 //   9. checkWin / endGame fire when all rings are set
@@ -18,6 +18,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { TUTORIAL_KEYS, devServerEnv, stubOutsideServices, waitForTitle } from './helpers/playtestPage.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -25,7 +26,8 @@ const SCREENSHOT_DIR = path.join(__dirname, 'screenshots', 'heist');
 const SAVE_PATH = path.join(__dirname, 'test_saves/test-save-everything-unlocked.json');
 fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
 
-const BASE = 'http://localhost:3200';
+const PORT = process.env.PLAYTEST_PORT ?? '3200';
+const BASE = `http://localhost:${PORT}`;
 const HARD_TIMEOUT_MS = 90_000;
 
 const hardKill = setTimeout(() => {
@@ -84,16 +86,11 @@ async function waitForServer(url, timeoutMs = 30_000) {
 async function loadTestSave(page) {
   const save = JSON.parse(fs.readFileSync(SAVE_PATH, 'utf-8'));
   save.flags = { ...save.flags, tutorial_complete: true, clowder_intro_shown: true };
-  await page.evaluate((s) => {
+  await page.evaluate(([s, keys]) => {
     localStorage.setItem('clowder_save_slot_1', s);
     localStorage.setItem('clowder_save', s);
-    const keys = [
-      'clowder_tutorial_shown',
-      'clowder_heist_tutorial_v2',
-      'clowder_heist_tutorial',
-    ];
     for (const k of keys) localStorage.setItem(k, '1');
-  }, JSON.stringify(save));
+  }, [JSON.stringify(save), TUTORIAL_KEYS]);
 }
 
 async function launchHeist(page, difficulty) {
@@ -116,9 +113,10 @@ async function launchHeist(page, difficulty) {
 
 async function main() {
   console.log('Starting Vite dev server...');
-  server = spawn('npm', ['run', 'dev'], {
+  server = spawn('npm', ['run', 'dev', '--', '--port', PORT, '--strictPort'], {
     stdio: ['ignore', 'pipe', 'pipe'],
     cwd: ROOT,
+    env: devServerEnv(),
     detached: true,
   });
   server.stdout?.on('data', () => {});
@@ -131,6 +129,7 @@ async function main() {
     deviceScaleFactor: 2,
   });
   const page = await ctx.newPage();
+  await stubOutsideServices(page);
 
   const consoleErrors = [];
   page.on('console', (msg) => {
@@ -155,8 +154,9 @@ async function main() {
   try {
     await page.goto(BASE, { waitUntil: 'domcontentloaded' });
     await loadTestSave(page);
-    await page.reload({ waitUntil: 'networkidle' });
-    await wait(4000);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await waitForTitle(page);
+    await wait(500);
 
     // ── 1. Each ring has the new fields ──
     console.log('\n=== Ring fields: isSet, startRotation, trapNotches ===');
@@ -223,6 +223,7 @@ async function main() {
     const ccwCheck = await page.evaluate(() => {
       const scene = window.__clowderGame.scene.getScene('HeistScene');
       const ring = scene.rings[scene.rings.length - 1]; // outermost, no link
+      ring.trapNotches = []; // a trap would send the ring back to its start
       const before = ring.rotation;
       scene.rotateRing(scene.rings.length - 1, -1);
       const after = ring.rotation;
@@ -233,8 +234,8 @@ async function main() {
     console.log(`  Rotation: ${ccwCheck.before} → ${ccwCheck.after} (expected ${ccwCheck.expected})`);
     check('Counter-clockwise rotation produces expected rotation', ccwCheck.after === ccwCheck.expected);
 
-    // ── 5. Hard difficulty has trap notches; easy does not ──
-    console.log('\n=== Trap notches present on hard, absent on easy ===');
+    // ── 5. Easy got one trap per ring so it can't be won by spam-clicking ──
+    console.log('\n=== Trap notches: one per ring on easy, more on hard ===');
     const trapCheck = await page.evaluate(async () => {
       const game = window.__clowderGame;
       // Sample easy
@@ -246,6 +247,9 @@ async function main() {
       game.scene.start('HeistScene', { difficulty: 'easy', jobId: 'mill_mousing', catId: 'player_wildcat' });
       const easyScene = game.scene.getScene('HeistScene');
       const easyTotal = easyScene.rings.reduce((sum, r) => sum + r.trapNotches.length, 0);
+      // Linked rings are already the harder part and carry no traps.
+      const trapsPerRing = (s) => s.rings.filter((r) => r.linkedTo < 0).map((r) => r.trapNotches.length);
+      const easyPerRing = trapsPerRing(easyScene);
 
       // Sample hard
       for (const scene of game.scene.getScenes(true)) {
@@ -258,11 +262,12 @@ async function main() {
       const hardTotal = hardScene.rings.reduce((sum, r) => sum + r.trapNotches.length, 0);
       const hardRingsWithTraps = hardScene.rings.filter((r) => r.trapNotches.length > 0).length;
 
-      return { easyTotal, hardTotal, hardRingsWithTraps, hardRingCount: hardScene.rings.length };
+      return { easyPerRing, hardPerRing: trapsPerRing(hardScene), easyTotal, hardTotal, hardRingsWithTraps, hardRingCount: hardScene.rings.length };
     });
     console.log(`  Easy total trap notches: ${trapCheck.easyTotal}`);
     console.log(`  Hard total trap notches: ${trapCheck.hardTotal}, rings with traps: ${trapCheck.hardRingsWithTraps}/${trapCheck.hardRingCount}`);
-    check('Easy has zero trap notches', trapCheck.easyTotal === 0);
+    check('Easy has exactly one trap notch on every unlinked ring', trapCheck.easyPerRing.length > 0 && trapCheck.easyPerRing.every((n) => n === 1));
+    check('Hard has two or three on every unlinked ring', trapCheck.hardPerRing.length > 0 && trapCheck.hardPerRing.every((n) => n === 2 || n === 3));
     check('Hard has at least one trap notch', trapCheck.hardTotal >= 1);
 
     // ── 6. Triggering a trap notch resets the ring to startRotation ──

@@ -6,6 +6,10 @@ import { getJob } from '../systems/JobBoard';
 import { playSfx } from '../systems/SfxManager';
 import { haptic } from '../systems/NativeFeatures';
 import { showMinigameTutorial } from '../ui/sceneHelpers';
+import { mountStage, plate } from '../world3d/mount';
+import { storyMood } from '../world3d/storyMood';
+import { driveStage } from '../world3d/props/sideview';
+import { pounceStage, type PounceBlock } from '../world3d/stages/pounce';
 
 // Layout
 const GROUND_Y = 650;
@@ -183,6 +187,11 @@ export class PounceScene extends Phaser.Scene {
   // Sprite-body pairs synced each frame in update() for smooth rendering
   bodySprites: { body: MatterJS.BodyType; sprite: Phaser.GameObjects.GameObject & { setPosition: (x: number, y: number) => void; setRotation?: (r: number) => void } }[] = [];
 
+  /** The structure's bodies, for the miniature to stand real blocks on. */
+  private blockBodies: PounceBlock[] = [];
+  /** True while the scene is the lit miniature instead of flat shapes. */
+  private miniature = false;
+
   /** The current projectile in flight — null when no shot is active. The
       breed ability fires once on the next tap while this is set. */
   activeProjectile: MatterJS.BodyType | null = null;
@@ -213,6 +222,7 @@ export class PounceScene extends Phaser.Scene {
     this.canLaunch = true;
     this.ratBodies = [];
     this.bodySprites = [];
+    this.blockBodies = [];
     this.activeProjectile = null;
     this.abilityAvailable = false;
     this.maxLaunches = this.difficulty === 'hard' ? 3 : this.difficulty === 'medium' ? 4 : 5;
@@ -233,6 +243,14 @@ export class PounceScene extends Phaser.Scene {
     this.cameras.main.setZoom(DPR);
     this.cameras.main.centerOn(GAME_WIDTH / 2, GAME_HEIGHT / 2);
 
+    const save = getGameState();
+    const stage = mountStage(this, () => pounceStage({
+      groundY: GROUND_Y, width: GAME_WIDTH, launch: { x: LAUNCH_X, y: LAUNCH_Y },
+      mood: save ? storyMood(save, 'Dusk') : undefined, blocks: () => this.blockBodies,
+    }));
+    this.miniature = !!stage;
+    if (stage) driveStage(this, stage, () => ({ x: GAME_WIDTH / 2, y: GROUND_Y }));
+
     // Tutorial bumped to v2 — breed abilities, materials, and structure
     // templates are all new mechanics returning players should learn.
     const ability = getBreedAbility(this.catBreed);
@@ -247,6 +265,7 @@ export class PounceScene extends Phaser.Scene {
 
     // Job name
     const job = getJob(this.jobId);
+    if (stage) plate(this, GAME_WIDTH / 2, 52, 374, 72);
     this.add.text(GAME_WIDTH / 2, 30, `${job?.name ?? 'Pounce'} (${this.difficulty})`, {
       fontFamily: 'Georgia, serif', fontSize: '16px', color: '#c4956a',
     }).setOrigin(0.5);
@@ -257,7 +276,7 @@ export class PounceScene extends Phaser.Scene {
     });
     // Ability + structure name on the right side of the HUD so the player
     // always knows which power they have and which board they're playing
-    this.abilityHintText = this.add.text(GAME_WIDTH - 20, 55, `${this.currentStructure.name} · ${ability.name}`, {
+    this.abilityHintText = this.add.text(GAME_WIDTH - 20, 68, `${this.currentStructure.name} · ${ability.name}`, {
       fontFamily: 'Georgia, serif', fontSize: '11px', color: '#dda055',
     }).setOrigin(1, 0);
 
@@ -265,7 +284,7 @@ export class PounceScene extends Phaser.Scene {
     const ground = this.matter.add.rectangle(GAME_WIDTH / 2, GROUND_Y + 20, GAME_WIDTH, 40, { isStatic: true });
 
     // Visual ground
-    this.add.rectangle(GAME_WIDTH / 2, GROUND_Y + 20, GAME_WIDTH, 40, 0x2a2520);
+    if (!stage) this.add.rectangle(GAME_WIDTH / 2, GROUND_Y + 20, GAME_WIDTH, 40, 0x2a2520);
 
     // Left wall (so projectiles don't fly off-screen left)
     this.matter.add.rectangle(-10, GAME_HEIGHT / 2, 20, GAME_HEIGHT, { isStatic: true });
@@ -294,7 +313,12 @@ export class PounceScene extends Phaser.Scene {
       const wx = pointer.worldX;
       const wy = pointer.worldY;
       this.aimLine.clear();
-      this.aimLine.lineStyle(2, 0xdda055, 0.5);
+      if (this.miniature) {
+        // A dark edge keeps the line clear over lit roofs and pale sky alike.
+        this.aimLine.lineStyle(6, 0x1a1020, 0.75);
+        this.aimLine.lineBetween(LAUNCH_X, LAUNCH_Y, LAUNCH_X + (dragStart.x - wx) * 0.5, LAUNCH_Y + (dragStart.y - wy) * 0.5);
+      }
+      this.aimLine.lineStyle(this.miniature ? 3 : 2, this.miniature ? 0xffd27a : 0xdda055, this.miniature ? 1 : 0.5);
       this.aimLine.lineBetween(LAUNCH_X, LAUNCH_Y, LAUNCH_X + (dragStart.x - wx) * 0.5, LAUNCH_Y + (dragStart.y - wy) * 0.5);
       // Dotted trajectory preview
       const dx = (dragStart.x - wx) * 3;
@@ -303,6 +327,11 @@ export class PounceScene extends Phaser.Scene {
       for (let t = 0; t < 5; t++) {
         const px = LAUNCH_X + dx * t * 0.06;
         const py = LAUNCH_Y + dy * t * 0.06 + 0.5 * 1 * (t * 0.06) * (t * 0.06) * 200;
+        if (this.miniature) {
+          this.aimLine.fillStyle(0x1a1020, 0.8).fillCircle(px, py, 4.5);
+          this.aimLine.fillStyle(0xfff0c0, 1).fillCircle(px, py, 2.8);
+          continue;
+        }
         this.aimLine.fillCircle(px, py, 2);
       }
     });
@@ -357,7 +386,9 @@ export class PounceScene extends Phaser.Scene {
       // Clean up Matter.js physics bodies — snapshot the array first because
       // matter.world.remove() mutates the live bodies list and would otherwise
       // skip entries as we iterate.
-      const bodies = [...this.matter.world.getAllBodies()];
+      // Phaser usually tears the physics world down before this runs; there is
+      // nothing left to clean then, and touching it would abort the shutdown.
+      const bodies = this.matter.world ? [...this.matter.world.getAllBodies()] : [];
       for (const body of bodies) {
         this.matter.world.remove(body);
       }
@@ -428,6 +459,9 @@ export class PounceScene extends Phaser.Scene {
           .setStrokeStyle(1, mat.borderColor);
       }
       this.bodySprites.push({ body, sprite: vis });
+      // The miniature stands a real block on this body instead.
+      this.blockBodies.push({ body, material: block.material, size: block.size - 2 });
+      if (this.miniature) vis.setVisible(false);
     }
 
     // Place rats per the template's rat positions, capped by ratCount
@@ -442,6 +476,11 @@ export class PounceScene extends Phaser.Scene {
       this.ratBodies.push(ratBody);
 
       // Rat visual — synced to physics body in update()
+      if (this.miniature) {
+        // Brown rats on an evening skyline need a little light behind them.
+        const halo = this.add.circle(rx, ry, 11, 0xffeabc, 0.7).setStrokeStyle(1.5, 0xff6a4a, 0.95);
+        this.bodySprites.push({ body: ratBody, sprite: halo });
+      }
       if (this.textures.exists('rat')) {
         const ratSprite = this.add.sprite(rx, ry, 'rat');
         ratSprite.setScale(0.6);
@@ -557,7 +596,8 @@ export class PounceScene extends Phaser.Scene {
     this.abilityAvailable = true;
 
     // Visual for projectile — synced in update()
-    const projVis = this.add.circle(startX, startY, 8, 0xc4956a);
+    const projVis = this.add.circle(startX, startY, 8, this.miniature ? 0xffc070 : 0xc4956a);
+    if (this.miniature) projVis.setStrokeStyle(2, 0x1a1020);
     this.bodySprites.push({ body: proj, sprite: projVis });
 
     // Wait for physics to settle, then check result. Reload time
@@ -628,7 +668,8 @@ export class PounceScene extends Phaser.Scene {
             label: 'cat_projectile',
           });
           this.matter.body.setVelocity(sub, { x: v.x, y: v.y + offset * 1.2 });
-          const subVis = this.add.circle(proj.position.x, proj.position.y, 7, 0xaabbcc);
+          const subVis = this.add.circle(proj.position.x, proj.position.y, 7, this.miniature ? 0xd8ecff : 0xaabbcc);
+          if (this.miniature) subVis.setStrokeStyle(2, 0x1a1020);
           this.bodySprites.push({ body: sub, sprite: subVis });
         }
         playSfx('sparkle', 0.4);

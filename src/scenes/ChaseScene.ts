@@ -7,6 +7,9 @@ import { playSfx } from '../systems/SfxManager';
 import { haptic } from '../systems/NativeFeatures';
 import { showMinigameTutorial, showSceneOutcomeBanner } from '../ui/sceneHelpers';
 import { TouchJoystick } from '../ui/touchJoystick';
+import { mountStage, plate } from '../world3d/mount';
+import { chaseStage } from '../world3d/stages/chase';
+import { storyMood } from '../world3d/storyMood';
 
 // ── Maze constants ──
 const COLS = 13;
@@ -275,6 +278,11 @@ export class ChaseScene extends Phaser.Scene {
 
     // Generate maze
     this.grid = generateMaze();
+    const story = getGameState();
+    const stage = mountStage(this, () => chaseStage({
+      grid: this.grid, left: MAZE_X, top: MAZE_Y, cell: CELL, cat: () => this.catSprite,
+      mood: story ? storyMood(story, 'Night') : undefined,
+    }));
 
     // Place cat and rat
     this.catPos = { r: 1, c: 1 };
@@ -289,6 +297,7 @@ export class ChaseScene extends Phaser.Scene {
     }
 
     // Job name
+    if (stage) plate(this, GAME_WIDTH / 2, 56, 300, 78);
     const job = getJob(this.jobId);
     if (job) {
       this.add.text(GAME_WIDTH / 2, 30, `${job.name} (${this.difficulty})`, {
@@ -304,7 +313,7 @@ export class ChaseScene extends Phaser.Scene {
     }).setOrigin(0.5);
 
     // Draw maze
-    this.drawMaze();
+    if (!stage) this.drawMaze();
 
     // Place dots (fish)
     const exclude = new Set([`${this.catPos.r},${this.catPos.c}`, `${this.ratPos.r},${this.ratPos.c}`]);

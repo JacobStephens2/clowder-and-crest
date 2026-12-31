@@ -6,6 +6,10 @@ import { getJob } from '../systems/JobBoard';
 import { playSfx } from '../systems/SfxManager';
 import { haptic } from '../systems/NativeFeatures';
 import { createDpad, showMinigameTutorial, attachStandardCleanup } from '../ui/sceneHelpers';
+import type { Stage } from '../world3d/engine';
+import { mountStage, plate } from '../world3d/mount';
+import { stealthStage } from '../world3d/stages/stealth';
+import { storyMood } from '../world3d/storyMood';
 
 // ── Layout ──
 const GRID_COLS = 9;
@@ -86,6 +90,8 @@ export class StealthScene extends Phaser.Scene {
   wasEverSpotted = false;
   /** HUD readout for the current detection state. */
   private statusText!: Phaser.GameObjects.Text;
+  /** The 3D garden, or null when the board is drawn flat. */
+  private stage: Stage | null = null;
 
   constructor() {
     super({ key: 'StealthScene' });
@@ -101,6 +107,7 @@ export class StealthScene extends Phaser.Scene {
     this.moveCount = 0;
     this.isMoving = false;
     this.guards = [];
+    this.catSprite = null;
     this.wasEverSpotted = false;
     this.inGrass = false;
   }
@@ -124,8 +131,18 @@ export class StealthScene extends Phaser.Scene {
       this.tutorialShowing = true;
     }
 
+    // The garden is built from the finished level, and must be up before any text.
+    this.generateLevel();
+    const save = getGameState();
+    this.stage = mountStage(this, () => stealthStage({
+      grid: this.grid, left: GRID_LEFT, top: GRID_TOP, cell: TILE, goal: this.targetPos, guards: this.guards,
+      cat: () => this.catSprite,
+      mood: save ? storyMood(save, 'Night') : undefined,
+    }));
+
     // Job name
     const job = getJob(this.jobId);
+    if (this.stage) plate(this, GAME_WIDTH / 2, 49, 300, 66);
     this.add.text(GAME_WIDTH / 2, 30, `${job?.name ?? 'Stealth'} (${this.difficulty})`, {
       fontFamily: 'Georgia, serif', fontSize: '16px', color: '#c4956a',
     }).setOrigin(0.5);
@@ -139,8 +156,6 @@ export class StealthScene extends Phaser.Scene {
       fontFamily: 'Georgia, serif', fontSize: '11px', color: '#88dd88',
     }).setOrigin(0.5);
 
-    // Generate level
-    this.generateLevel();
     this.drawGrid();
     this.spawnGuards();
     this.spawnCat();
@@ -171,6 +186,7 @@ export class StealthScene extends Phaser.Scene {
     });
 
     // Quit
+    if (this.stage) plate(this, GAME_WIDTH - 30, GRID_TOP + GRID_H + 50, 52, 28);
     this.add.text(GAME_WIDTH - 30, GRID_TOP + GRID_H + 50, 'Quit', {
       fontFamily: 'Georgia, serif', fontSize: '12px', color: '#8b7355',
     }).setOrigin(0.5).setInteractive({ useHandCursor: true }).on('pointerdown', () => {
@@ -221,7 +237,9 @@ export class StealthScene extends Phaser.Scene {
   }
 
   private drawGrid(): void {
-    const gfx = this.add.graphics();
+    // Hidden rather than skipped in the garden: the tufts draw random numbers,
+    // and the guards that follow must come out the same in either look.
+    const gfx = this.add.graphics().setVisible(!this.stage);
     for (let r = 0; r < GRID_ROWS; r++) {
       for (let c = 0; c < GRID_COLS; c++) {
         const x = GRID_LEFT + c * TILE;
@@ -331,8 +349,10 @@ export class StealthScene extends Phaser.Scene {
 
     // Vision cone — brighter red when alerted to telegraph the threat
     guard.visionGfx.clear();
-    const visionAlpha = guard.state === 'alert' ? 0.28 : 0.12;
-    guard.visionGfx.fillStyle(0xcc4444, visionAlpha);
+    const alert = guard.state === 'alert';
+    if (this.stage) guard.visionGfx.fillStyle(alert ? 0xff2a1c : 0xff7a3c, alert ? 0.5 : 0.34);
+    else guard.visionGfx.fillStyle(0xcc4444, alert ? 0.28 : 0.12);
+    let seen = 0;
     for (let i = 1; i <= VISION_RANGE; i++) {
       const vr = guard.r + d.dy * i;
       const vc = guard.c + d.dx * i;
@@ -341,6 +361,15 @@ export class StealthScene extends Phaser.Scene {
       const vx = GRID_LEFT + vc * TILE;
       const vy = GRID_TOP + vr * TILE;
       guard.visionGfx.fillRect(vx, vy, TILE, TILE);
+      seen++;
+    }
+    // Over a lit garden the watched tiles also need a hard edge.
+    if (this.stage && seen > 0) {
+      const from = d.dx + d.dy > 0 ? 1 : -seen;
+      const vx = GRID_LEFT + (guard.c + (d.dx ? from : 0)) * TILE;
+      const vy = GRID_TOP + (guard.r + (d.dy ? from : 0)) * TILE;
+      guard.visionGfx.lineStyle(2, alert ? 0xff6a50 : 0xffb070, 0.95);
+      guard.visionGfx.strokeRect(vx + 1, vy + 1, (d.dx ? seen : 1) * TILE - 2, (d.dy ? seen : 1) * TILE - 2);
     }
   }
 
@@ -389,8 +418,8 @@ export class StealthScene extends Phaser.Scene {
       if (this.anims.exists(walkKey) && this.catSprite.anims.currentAnim?.key !== walkKey) {
         this.catSprite.play(walkKey);
       }
-      // Dim when in grass (hidden)
-      this.catSprite.setAlpha(this.inGrass ? 0.5 : 1);
+      // Dim when in grass (hidden); less so against the garden's real blades
+      this.catSprite.setAlpha(this.inGrass ? (this.stage ? 0.75 : 0.5) : 1);
 
       this.tweens.add({
         targets: this.catSprite, x: dest.x, y: dest.y, duration: 180, ease: 'Linear',

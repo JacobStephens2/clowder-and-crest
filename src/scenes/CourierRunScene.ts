@@ -6,6 +6,10 @@ import { getJob } from '../systems/JobBoard';
 import { playSfx } from '../systems/SfxManager';
 import { haptic } from '../systems/NativeFeatures';
 import { showMinigameTutorial, attachStandardCleanup } from '../ui/sceneHelpers';
+import { mountStage, plate } from '../world3d/mount';
+import { storyMood } from '../world3d/storyMood';
+import { driveStage } from '../world3d/props/sideview';
+import { courierStage } from '../world3d/stages/courier';
 
 const LANE_Y = [280, 400, 520]; // 3 lanes
 const LANE_COUNT = 3;
@@ -17,6 +21,8 @@ interface Obstacle {
   width: number;
   gfx: Phaser.GameObjects.Rectangle | Phaser.GameObjects.Sprite;
   active: boolean;
+  /** Which picture this is, so the miniature can stand the same thing in the street. */
+  kind?: string;
 }
 
 interface Collectible {
@@ -152,6 +158,8 @@ export class CourierRunScene extends Phaser.Scene {
   private fishSpawned = 0;
   private phraseCount = 0;
   private finished = false;
+  /** True while the street is the lit miniature instead of flat strips. */
+  private miniature = false;
   private tutorialShowing = false;
   private livesText!: Phaser.GameObjects.Text;
   private distText!: Phaser.GameObjects.Text;
@@ -228,6 +236,27 @@ export class CourierRunScene extends Phaser.Scene {
     this.cameras.main.setZoom(DPR);
     this.cameras.main.centerOn(GAME_WIDTH / 2, GAME_HEIGHT / 2);
 
+    const save = getGameState();
+    const built: { origin?: () => { x: number; y: number } } = {};
+    const stage = mountStage(this, () => {
+      const made = courierStage({
+        lanes: LANE_Y, laneHeight: 80, catX: 60, mood: save ? storyMood(save, 'Dusk') : undefined,
+        live: () => ({
+          distance: this.distance, progress: Math.min(1, this.distance / this.targetDistance),
+          catY: this.catSprite?.y ?? LANE_Y[this.currentLane], obstacles: this.obstacles, fish: this.collectibles,
+        }),
+      });
+      built.origin = made.origin;
+      return made.stage;
+    });
+    this.miniature = !!stage;
+    if (stage && built.origin) {
+      driveStage(this, stage, built.origin);
+      // Dark plates, so the numbers read over bright shop windows.
+      plate(this, GAME_WIDTH / 2, 52, 374, 72);
+      plate(this, GAME_WIDTH / 2 + 5, 218, 320, 60);
+    }
+
     // Tutorial bumped to v2 — the new mechanics (mission, speed ramp,
     // structured phrases) deserve a fresh tutorial showing for returning
     // players.
@@ -258,6 +287,12 @@ export class CourierRunScene extends Phaser.Scene {
       fontFamily: 'Georgia, serif', fontSize: '12px', color: '#c4956a',
     }).setOrigin(0.5);
 
+    if (stage) {
+      // The same red and green, light enough to read over the street.
+      this.livesText.setColor('#ff9c90');
+      this.distText.setColor('#a4eba0');
+    }
+
     // Mission HUD — shows the secondary objective for this run with a
     // small live progress bar. Sits between the run progress bar and the
     // lanes so it's always visible during play.
@@ -281,7 +316,7 @@ export class CourierRunScene extends Phaser.Scene {
 
     // Draw lanes
     const gfx = this.add.graphics();
-    for (let i = 0; i < LANE_COUNT; i++) {
+    for (let i = 0; i < LANE_COUNT && !stage; i++) {
       gfx.fillStyle(i % 2 === 0 ? 0x2a2520 : 0x262220);
       gfx.fillRect(0, LANE_Y[i] - 40, GAME_WIDTH, 80);
       gfx.lineStyle(1, 0x3a3530, 0.3);
@@ -523,18 +558,22 @@ export class CourierRunScene extends Phaser.Scene {
     const obstacleKeys = ['barrel_sprite', 'block_crate', 'block_cart', 'block_flour_sack', 'block_pew'];
     const availableKeys = obstacleKeys.filter(k => this.textures.exists(k));
     let gfx: Phaser.GameObjects.Rectangle | Phaser.GameObjects.Sprite;
+    let kind: string | undefined;
     if (availableKeys.length > 0) {
       const key = availableKeys[Math.floor(Math.random() * availableKeys.length)];
       const spr = this.add.sprite(x, LANE_Y[lane], key);
       spr.setScale(0.8);
       spr.texture.setFilter(Phaser.Textures.FilterMode.NEAREST);
       gfx = spr;
+      kind = key;
     } else {
       const obs = this.add.rectangle(x, LANE_Y[lane], 30, 30, 0x4a3a28);
       obs.setStrokeStyle(1, 0x2a2018);
       gfx = obs;
     }
-    this.obstacles.push({ x, lane, width: 30, gfx, active: true });
+    // The miniature has a real barrel or cart standing in exactly this spot.
+    if (this.miniature) gfx.setVisible(false);
+    this.obstacles.push({ x, lane, width: 30, gfx, active: true, kind });
   }
 
   private spawnFishAt(lane: number, x: number): void {
@@ -542,7 +581,7 @@ export class CourierRunScene extends Phaser.Scene {
     let gfx: Phaser.GameObjects.Sprite | Phaser.GameObjects.Arc;
     if (this.textures.exists('fish_sprite')) {
       const fish = this.add.sprite(x, LANE_Y[lane], 'fish_sprite');
-      fish.setScale(0.4);
+      fish.setScale(this.miniature ? 0.75 : 0.4);
       fish.texture.setFilter(Phaser.Textures.FilterMode.NEAREST);
       gfx = fish;
     } else {

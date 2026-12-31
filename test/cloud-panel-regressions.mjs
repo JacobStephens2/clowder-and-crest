@@ -400,8 +400,12 @@ test('a title slot that becomes unreadable before cloud decoration can be checke
   timeout: 20000,
 }, async () => {
   releaseSlots = deferred();
-  const listing = page.waitForRequest((request) =>
-    new URL(request.url()).pathname === '/api/saves/slots');
+  // Start listening before reload so the first request cannot race the test.
+  // The game has to load the 3D title before the picker asks for slots.
+  const listing = page.waitForRequest(
+    (request) => new URL(request.url()).pathname === '/api/saves/slots',
+    { timeout: 20_000 },
+  );
   await openTitlePicker();
   await listing;
   await page.evaluate(() => localStorage.setItem('clowder_save_slot_2', '{'));

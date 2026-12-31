@@ -23,6 +23,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { TUTORIAL_KEYS, countFailedChecks, devServerEnv, stopServerWithTest, stubOutsideServices, waitForTitle } from './helpers/playtestPage.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -30,7 +31,9 @@ const SCREENSHOT_DIR = path.join(__dirname, 'screenshots', 'bond');
 const SAVE_PATH = path.join(__dirname, 'test_saves/test-save-everything-unlocked.json');
 fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
 
-const BASE = 'http://localhost:3200';
+const PORT = process.env.PLAYTEST_PORT ?? '3200';
+const failedChecks = countFailedChecks();
+const BASE = `http://localhost:${PORT}`;
 let shotIndex = 0;
 
 async function shot(page, label) {
@@ -91,28 +94,29 @@ async function loadCustomSave(page) {
     { catA: 'russian_blue', catB: 'tuxedo', points: 10, conversationsViewed: [] },
   ];
 
+  // Away for a day or more, the Guild Report covers the End Day button.
+  save.lastPlayedTimestamp = Date.now();
+
   // Reset reputation to 0 so the rep daily bond bonus doesn't perturb our math
   save.reputationScore = 0;
 
   // Push into localStorage so TitleScene loads it as slot 1
-  await page.evaluate((saveJson) => {
+  await page.evaluate(([saveJson, keys]) => {
     localStorage.setItem('clowder_save_slot_1', saveJson);
     localStorage.setItem('clowder_save', saveJson);
-    // Skip tutorials
-    const keys = [
-      'clowder_tutorial_shown', 'clowder_chase_tutorial_v2',
-      'clowder_guildhall_tutorial', 'clowder_town_tutorial',
-    ];
     for (const k of keys) localStorage.setItem(k, '1');
-  }, JSON.stringify(save));
+  }, [JSON.stringify(save), TUTORIAL_KEYS]);
 }
 
 async function main() {
   console.log('Starting Vite dev server...');
-  const server = spawn('npm', ['run', 'dev'], {
+  const server = spawn('npm', ['run', 'dev', '--', '--port', PORT, '--strictPort'], {
     stdio: ['ignore', 'pipe', 'pipe'],
     cwd: ROOT,
+    env: devServerEnv(),
+    detached: true,
   });
+  stopServerWithTest(server);
   server.stdout?.on('data', () => {});
   server.stderr?.on('data', () => {});
   await waitForServer(BASE);
@@ -123,6 +127,7 @@ async function main() {
     deviceScaleFactor: 2,
   });
   const page = await ctx.newPage();
+  await stubOutsideServices(page);
 
   const consoleErrors = [];
   const toasts = [];
@@ -141,8 +146,9 @@ async function main() {
     console.log('\n=== Loading custom save ===');
     await page.goto(BASE, { waitUntil: 'domcontentloaded' });
     await loadCustomSave(page);
-    await page.reload({ waitUntil: 'networkidle' });
-    await wait(4500);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await waitForTitle(page);
+    await wait(500);
 
     await shot(page, 'title-with-save');
 
@@ -209,9 +215,7 @@ async function main() {
     // should catch it mid-fade; 800ms should be fully visible.
     await wait(100);
     const overlayCheckEarly = await page.evaluate(() => {
-      const overlays = Array.from(document.body.children).filter((el) =>
-        el instanceof HTMLElement && el.style.cssText.includes('z-index:9999')
-      );
+      const overlays = [...document.querySelectorAll('.day-transition-overlay')];
       return {
         count: overlays.length,
         texts: overlays.map((o) => o.textContent?.slice(0, 200)),
@@ -228,14 +232,7 @@ async function main() {
 
     // 6. Read the overlay HTML to verify the hooks are present
     const overlayText = await page.evaluate(() => {
-      // Look for any descendant of body containing "Day " in an element with
-      // z-index styling — matches showDayTransition's overlay regardless of
-      // whitespace in the style string.
-      const candidates = Array.from(document.body.children).filter((el) =>
-        el instanceof HTMLElement && el.style.zIndex === '9999'
-      );
-      const dayOverlay = candidates.find((o) => o.textContent?.includes('Day '));
-      return dayOverlay?.textContent ?? null;
+      return document.querySelector('.day-transition-overlay')?.textContent ?? null;
     });
     console.log('\n=== Day transition overlay text ===');
     if (overlayText) {
@@ -246,20 +243,19 @@ async function main() {
 
     // 7. Verify specific hooks are present
     console.log('\n=== Verifying day-end hooks ===');
+    const stillUnhappy = await page.evaluate(() =>
+      JSON.parse(localStorage.getItem('clowder_save_slot_1')).cats.some((c) => c.mood === 'unhappy' && c.id !== 'player_wildcat'));
     const hooks = {
       'bond conversation ready': overlayText?.includes('talk about'),
       'near rank-up': overlayText?.includes('nearly at the next bond rank'),
-      'unhappy cat': overlayText?.includes('feeling down'),
-      'tomorrow job teaser': overlayText?.includes('appears on the job board'),
+      'unhappy cat (only while one is still unhappy)': overlayText?.includes('feeling down') === stillUnhappy,
+      'today\'s commission': overlayText?.includes('Today’s seal'),
       'day header': overlayText?.includes('Day '),
     };
     for (const [hook, present] of Object.entries(hooks)) {
       console.log(`  ${present ? '✓' : '✗'} ${hook}`);
     }
-    // Note: "unhappy cat" hook may not fire because the bonded rank-up
-    // reward set Thorne's mood to 'happy' before the teaser loop ran.
-    // That's correct behavior — only show attention hooks for cats still
-    // in trouble after end-of-day mood recovery.
+    // Thorne starts unhappy, but a fed cat recovers overnight, so the hook must stay quiet for him.
 
     // 8. Tap to dismiss the overlay
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
@@ -312,15 +308,14 @@ async function main() {
     }
   } finally {
     await browser.close();
-    server.kill('SIGTERM');
-    await wait(500);
   }
 
   console.log('\n========== SUMMARY ==========');
   console.log(`Console errors: ${consoleErrors.length}`);
   consoleErrors.forEach((e) => console.log('  -', e));
   console.log(`\nScreenshots: ${SCREENSHOT_DIR}`);
-  process.exit(consoleErrors.length > 0 ? 1 : 0);
+  console.log(`Failed checks: ${failedChecks()}`);
+  process.exit(consoleErrors.length > 0 || failedChecks() > 0 ? 1 : 0);
 }
 
 main().catch((e) => {

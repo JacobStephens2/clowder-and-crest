@@ -6,10 +6,14 @@ import { getGameState, getAcceptedJob, getWorkedCatIds } from '../main';
 import { destination } from '../systems/Approaches';
 import { guildLayout } from '../ui/Guildhall';
 import { TownStreet } from '../ui/TownStreet';
+import { TownWorld, townFor } from '../ui/TownWorld';
+import { mountStage } from '../world3d/mount';
 import { openOffers } from '../systems/Workday';
 import type { JobDef } from '../systems/JobBoard';
 import { getCurrentPhase } from '../systems/DayTimer';
 
+import { miniatureOn } from '../world3d/preference';
+import { world3d } from '../world3d/engine';
 import { playSfx } from '../systems/SfxManager';
 import { getReputationRecruitModifier } from '../systems/ReputationSystem';
 import { getAvailableRecruits } from '../systems/CatManager';
@@ -109,7 +113,8 @@ function toWorld(col: number, row: number): { x: number; y: number } {
 }
 
 export class TownMapScene extends Phaser.Scene {
-  private street?: TownStreet;
+  /** The painted street on wide screens, or the 3D town on any screen. */
+  private street?: TownStreet | TownWorld;
 
   refreshStreet() { this.street?.refresh(); }
 
@@ -171,19 +176,23 @@ export class TownMapScene extends Phaser.Scene {
       this.street = undefined;
       this.input.enabled = true;
     });
-    if (layout.matches && save) {
-      this.input.enabled = false;
-      this.cameras.main.setVisible(false);
-      this.street = new TownStreet(save, BUILDINGS, {
-        enter: id => {
-          const building = BUILDINGS.find(b => b.id === id)!;
-          if (id === 'guildhall') eventBus.emit('navigate', 'GuildhallScene');
-          else if (!getAcceptedJob() && openOffers(save).some(j => destination(j) === building.name)) {
-            eventBus.emit('show-town-overlay', building.name);
-          } else this.enterBuilding(building);
-        },
-        greet: cat => this.showCatInteraction(cat),
-      });
+    const actions = {
+      enter: (id: string) => {
+        const building = BUILDINGS.find(b => b.id === id)!;
+        if (id === 'guildhall') eventBus.emit('navigate', 'GuildhallScene');
+        else if (!getAcceptedJob() && openOffers(save!).some(j => destination(j) === building.name)) {
+          eventBus.emit('show-town-overlay', building.name);
+        } else this.enterBuilding(building);
+      },
+      greet: (cat: SaveData['cats'][number]) => this.showCatInteraction(cat),
+    };
+    let town: ReturnType<typeof townFor> | undefined;
+    const stage = save && mountStage(this, () => (town = townFor(save)).stage);
+    if (save && (layout.matches || stage)) {
+      this.input.enabled = !layout.matches;
+      this.cameras.main.setVisible(!layout.matches);
+      if (stage) this.street = new TownWorld(town!, save, BUILDINGS, actions, layout.matches ? undefined : this.touchTown());
+      else this.street = new TownStreet(save, BUILDINGS, actions);
       eventBus.emit('show-ui');
       eventBus.emit('set-active-tab', 'town');
       const job = getAcceptedJob();
@@ -317,6 +326,27 @@ export class TownMapScene extends Phaser.Scene {
 
     eventBus.emit('show-ui');
     eventBus.emit('set-active-tab', 'town');
+  }
+
+  /** Phone controls for the 3D town: a quick tap walks there, a drag in the
+   *  lower half is the thumb stick. Returns the stick's live push. */
+  private touchTown(): () => { x: number; y: number } {
+    const stick = new TouchJoystick(this, {
+      homeX: GAME_WIDTH / 2, homeY: GAME_HEIGHT - 170, activationMinY: 470, cooldownMs: 200, onMoveTick: () => {},
+    });
+    let dragged = false;
+    // A minigame's Quit acts on finger down; that finger then lifts over the town.
+    let pressedHere = false;
+    this.input.on('pointerdown', () => { dragged = false; pressedHere = true; });
+    this.input.on('pointermove', () => { if (stick.isActive) dragged = true; });
+    this.input.on('pointerup', (pointer: Phaser.Input.Pointer) => {
+      const ours = pressedHere;
+      pressedHere = false;
+      if (!ours || dragged || pointer.getDuration() > 500 || pointer.getDistance() > 14 * DPR) return;
+      const box = this.game.canvas.getBoundingClientRect();
+      (this.street as TownWorld).tap(box.left + pointer.x / this.scale.width * box.width, box.top + pointer.y / this.scale.height * box.height);
+    });
+    return () => stick.push;
   }
 
   private drawMap(): void {
@@ -1251,7 +1281,9 @@ export class TownMapScene extends Phaser.Scene {
 
   private enterBuilding(b: BuildingDef): void {
     playSfx('tap', 0.3);
-    if (b.id === 'carpenter') {
+    // In the miniature the carpenter has a workshop: the shop opens from the
+    // bench inside. A cat on its way to a job just gets the shop, as before.
+    if (b.id === 'carpenter' && (getAcceptedJob() || !miniatureOn() || !world3d.available)) {
       eventBus.emit('show-furniture-shop');
     } else if (b.id === 'jobs') {
       eventBus.emit('show-town-overlay');

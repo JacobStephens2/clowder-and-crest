@@ -2,7 +2,7 @@
 //   1. Continuous dim-rate escalation curve (1.0x → 1.8x over the watch)
 //   2. Prowler spawn + walk + collision (extinguishes target lantern)
 //   3. Tap-to-dispatch prowler
-//   4. Relight cooldown (400ms lockout after a tap)
+//   4. No relight cooldown: quick taps in a row all count
 //   5. lanternsLost tracked + surfaced via puzzle-complete payload
 //
 // RESILIENCE: same multi-layer pattern as the chase/sokoban/courier/brawl
@@ -15,6 +15,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { TUTORIAL_KEYS, devServerEnv, stubOutsideServices, waitForTitle } from './helpers/playtestPage.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -22,7 +23,8 @@ const SCREENSHOT_DIR = path.join(__dirname, 'screenshots', 'patrol');
 const SAVE_PATH = path.join(__dirname, 'test_saves/test-save-everything-unlocked.json');
 fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
 
-const BASE = 'http://localhost:3200';
+const PORT = process.env.PLAYTEST_PORT ?? '3200';
+const BASE = `http://localhost:${PORT}`;
 const HARD_TIMEOUT_MS = 90_000;
 
 const hardKill = setTimeout(() => {
@@ -91,7 +93,6 @@ async function inspectPatrol(page) {
       timeLeft: s.timeLeft,
       startingTimeLeft: s.startingTimeLeft,
       lanternsLost: s.lanternsLost,
-      relightCooldownUntil: s.relightCooldownUntil,
       finished: s.finished,
       lanternCount: s.lanterns?.length ?? 0,
       lanternBrightnesses: (s.lanterns ?? []).map((l) => l.brightness),
@@ -104,16 +105,11 @@ async function inspectPatrol(page) {
 async function loadTestSave(page) {
   const save = JSON.parse(fs.readFileSync(SAVE_PATH, 'utf-8'));
   save.flags = { ...save.flags, tutorial_complete: true, clowder_intro_shown: true };
-  await page.evaluate((s) => {
+  await page.evaluate(([s, keys]) => {
     localStorage.setItem('clowder_save_slot_1', s);
     localStorage.setItem('clowder_save', s);
-    const keys = [
-      'clowder_tutorial_shown',
-      'clowder_patrol_tutorial_v2',
-      'clowder_patrol_tutorial',
-    ];
     for (const k of keys) localStorage.setItem(k, '1');
-  }, JSON.stringify(save));
+  }, [JSON.stringify(save), TUTORIAL_KEYS]);
 }
 
 async function launchPatrol(page, difficulty) {
@@ -136,9 +132,10 @@ async function launchPatrol(page, difficulty) {
 
 async function main() {
   console.log('Starting Vite dev server...');
-  server = spawn('npm', ['run', 'dev'], {
+  server = spawn('npm', ['run', 'dev', '--', '--port', PORT, '--strictPort'], {
     stdio: ['ignore', 'pipe', 'pipe'],
     cwd: ROOT,
+    env: devServerEnv(),
     detached: true,
   });
   server.stdout?.on('data', () => {});
@@ -151,6 +148,7 @@ async function main() {
     deviceScaleFactor: 2,
   });
   const page = await ctx.newPage();
+  await stubOutsideServices(page);
 
   const consoleErrors = [];
   page.on('console', (msg) => {
@@ -175,8 +173,9 @@ async function main() {
   try {
     await page.goto(BASE, { waitUntil: 'domcontentloaded' });
     await loadTestSave(page);
-    await page.reload({ waitUntil: 'networkidle' });
-    await wait(4000);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await waitForTitle(page);
+    await wait(500);
 
     // ── 1. Threat escalation curve ──
     console.log('\n=== Threat escalation curve ===');
@@ -244,17 +243,18 @@ async function main() {
     await wait(500);
     const spawnCheck = await page.evaluate(() => {
       const scene = window.__clowderGame.scene.getScene('PatrolScene');
-      // Force spawn 3 prowlers via the public method
+      // Force spawn 3 prowlers via the public method, besides any the watch sent itself
+      const before = scene.prowlers.length;
       const litLanterns = scene.lanterns.filter((l) => !l.isTrap && l.brightness > 0.1);
       scene.spawnProwler(litLanterns);
       scene.spawnProwler(litLanterns);
       scene.spawnProwler(litLanterns);
       return {
-        prowlerCount: scene.prowlers.length,
+        prowlerCount: scene.prowlers.length - before,
         prowlersHaveTargets: scene.prowlers.every((p) => p.targetLantern != null),
       };
     });
-    console.log(`  Prowlers active: ${spawnCheck.prowlerCount}`);
+    console.log(`  Prowlers added: ${spawnCheck.prowlerCount}`);
     check('3 prowlers spawned', spawnCheck.prowlerCount === 3);
     check('All prowlers have a target lantern', spawnCheck.prowlersHaveTargets);
 
@@ -309,23 +309,20 @@ async function main() {
       const litLanterns = scene.lanterns.filter((l) => !l.isTrap && l.brightness > 0.1);
       scene.spawnProwler(litLanterns);
       const prowler = scene.prowlers[0];
-      // Reset cooldown so the tap works
-      scene.relightCooldownUntil = 0;
       const aliveBefore = prowler.alive;
       scene.tapProwler(prowler);
       return {
         aliveBefore,
         aliveAfter: prowler.alive,
-        cooldownAfter: scene.relightCooldownUntil > Date.now(),
       };
     });
     console.log(`  Prowler alive: ${tapCheck.aliveBefore} → ${tapCheck.aliveAfter}`);
     check('Prowler killed by tap', tapCheck.aliveBefore && !tapCheck.aliveAfter);
-    check('Relight cooldown engaged after tap', tapCheck.cooldownAfter);
 
-    // ── 6. Relight cooldown blocks subsequent taps ──
-    console.log('\n=== Relight cooldown blocks rapid taps ===');
-    const cooldownCheck = await page.evaluate(() => {
+    // ── 6. Quick taps in a row all relight. A cooldown once blocked the second;
+    //    players asked for faster thumbs, so it must not come back. ──
+    console.log('\n=== Rapid taps relight every lantern ===');
+    const rapidCheck = await page.evaluate(() => {
       const scene = window.__clowderGame.scene.getScene('PatrolScene');
       const a = scene.lanterns.find((l) => !l.isTrap);
       const b = scene.lanterns.find((l) => !l.isTrap && l !== a);
@@ -333,24 +330,20 @@ async function main() {
       // Dim both
       a.brightness = 0.4;
       b.brightness = 0.4;
-      scene.relightCooldownUntil = 0;
       // Tap a — should relight
       scene.tapLantern(a);
       const aAfter = a.brightness;
-      const cooldownActive = scene.relightCooldownUntil > Date.now();
-      // Immediately tap b — should be BLOCKED by the cooldown
+      // Immediately tap b — should relight too
       scene.tapLantern(b);
       return {
         aAfter,
         bAfter: b.brightness,
-        cooldownActive,
       };
     });
-    console.log(`  Lantern A after first tap: ${cooldownCheck.aAfter}`);
-    console.log(`  Lantern B after immediate second tap: ${cooldownCheck.bAfter}`);
-    check('First tap relit lantern A', cooldownCheck.aAfter === 1);
-    check('Cooldown active after tap', cooldownCheck.cooldownActive);
-    check('Second tap blocked (B still dim)', cooldownCheck.bAfter < 1);
+    console.log(`  Lantern A after first tap: ${rapidCheck.aAfter}`);
+    console.log(`  Lantern B after immediate second tap: ${rapidCheck.bAfter}`);
+    check('First tap relit lantern A', rapidCheck.aAfter === 1);
+    check('Immediate second tap relit lantern B', rapidCheck.bAfter === 1);
 
     // ── 7. lanternsLost surfaces via puzzle-complete payload ──
     console.log('\n=== lanternsLost surfaced in puzzle-complete payload ===');

@@ -5,6 +5,8 @@ import { getJob } from '../systems/JobBoard';
 import { playSfx } from '../systems/SfxManager';
 import { haptic } from '../systems/NativeFeatures';
 import { showMinigameTutorial } from '../ui/sceneHelpers';
+import { mountStage, plate } from '../world3d/mount';
+import { nonogramStage } from '../world3d/stages/nonogram';
 
 // Grid sizes per difficulty — multiples of 5 per the genre's UX rule.
 // "Grids should always be multiples of 5 in both dimensions. The 5-cell
@@ -22,6 +24,9 @@ const EMPTY_COLOR = 0x2a2520;
 const BORDER_COLOR = 0x6b5b3e;
 const CORRECT_CLUE = '#6b8ea6';
 const PENDING_CLUE = '#8b7355';
+// The same two meanings in chalk, bright enough for the slate of the 3D bench.
+const CORRECT_CHALK = '#74c8f4';
+const PENDING_CHALK = '#fff0d0';
 
 // ── Themed image library ──
 //
@@ -432,6 +437,8 @@ export class NonogramScene extends Phaser.Scene {
   private progressText!: Phaser.GameObjects.Text;
   private modeText!: Phaser.GameObjects.Text;
   private tutorialShowing = false;
+  /** True while the 3D bench draws the slate and the glass. */
+  private miniature = false;
   /** Undo stack — every cell change pushes a previous state. The doc lists
       "no undo" as a top UX failure: a single misclick destroys solve trust. */
   private undoStack: { r: number; c: number; prev: 0 | 1 | 2 }[] = [];
@@ -503,6 +510,12 @@ export class NonogramScene extends Phaser.Scene {
     )) {
       this.tutorialShowing = true;
     }
+
+    this.miniature = !!mountStage(this, () => nonogramStage({
+      left: this.gridLeft, top: this.gridTop, cell: this.cellSize, gap: CELL_GAP, size: this.gridSize,
+      cellAt: (r, c) => this.playerGrid[r][c], solved: () => this.solved,
+    }));
+    if (this.miniature) plate(this, GAME_WIDTH / 2, 50, 340, 70);
 
     // Job title
     const job = getJob(this.jobId);
@@ -583,15 +596,20 @@ export class NonogramScene extends Phaser.Scene {
     eventBus.emit('set-active-tab', 'town');
   }
 
+  private clueSize(): string {
+    if (this.miniature) return this.gridSize >= 15 ? '11px' : this.gridSize >= 7 ? '13px' : '16px';
+    return this.gridSize >= 7 ? '10px' : '13px';
+  }
+
   private drawRowClues(): void {
-    const fontSize = this.gridSize >= 7 ? '10px' : '13px';
+    const fontSize = this.clueSize();
     for (let r = 0; r < this.gridSize; r++) {
       const y = this.gridTop + r * (this.cellSize + CELL_GAP) + this.cellSize / 2;
       const clue = this.rowClues[r];
       const texts: Phaser.GameObjects.Text[] = [];
       const clueStr = clue.join(' ');
       const t = this.add.text(this.gridLeft - 8, y, clueStr, {
-        fontFamily: 'Georgia, serif', fontSize, color: PENDING_CLUE,
+        fontFamily: 'Georgia, serif', fontSize, color: this.miniature ? PENDING_CHALK : PENDING_CLUE,
       }).setOrigin(1, 0.5);
       texts.push(t);
       this.rowClueTexts.push(texts);
@@ -599,14 +617,14 @@ export class NonogramScene extends Phaser.Scene {
   }
 
   private drawColClues(): void {
-    const fontSize = this.gridSize >= 7 ? '10px' : '13px';
+    const fontSize = this.clueSize();
     for (let c = 0; c < this.gridSize; c++) {
       const x = this.gridLeft + c * (this.cellSize + CELL_GAP) + this.cellSize / 2;
       const clue = this.colClues[c];
       const texts: Phaser.GameObjects.Text[] = [];
       const clueStr = clue.join('\n');
       const t = this.add.text(x, this.gridTop - 8, clueStr, {
-        fontFamily: 'Georgia, serif', fontSize, color: PENDING_CLUE,
+        fontFamily: 'Georgia, serif', fontSize, color: this.miniature ? PENDING_CHALK : PENDING_CLUE,
         align: 'center', lineSpacing: -2,
       }).setOrigin(0.5, 1);
       texts.push(t);
@@ -626,6 +644,8 @@ export class NonogramScene extends Phaser.Scene {
         // Thicker border every 5th line for counting aid
         const borderW = (r > 0 && r % 5 === 0) || (c > 0 && c % 5 === 0) ? 2 : 1;
         cell.setStrokeStyle(borderW, BORDER_COLOR);
+        // The slate shows instead, but the square stays here to be tapped.
+        if (this.miniature) cell.setFillStyle(EMPTY_COLOR, 0).setStrokeStyle();
         cell.setInteractive({ useHandCursor: true });
 
         cell.on('pointerdown', () => {
@@ -696,7 +716,9 @@ export class NonogramScene extends Phaser.Scene {
     const prev = this.playerGrid[r][c];
     if (record) this.undoStack.push({ r, c, prev });
     this.playerGrid[r][c] = next;
-    if (next === 1) {
+    if (this.miniature) {
+      this.setMark(r, c, next === 2); // the bench watches playerGrid for the glass
+    } else if (next === 1) {
       this.cellSprites[r][c].setFillStyle(FILL_COLOR);
       this.setMark(r, c, false);
     } else if (next === 2) {
@@ -721,13 +743,15 @@ export class NonogramScene extends Phaser.Scene {
   }
 
   private updateClueColors(): void {
+    const done = this.miniature ? CORRECT_CHALK : CORRECT_CLUE;
+    const open = this.miniature ? PENDING_CHALK : PENDING_CLUE;
     // Check each row
     for (let r = 0; r < this.gridSize; r++) {
       const playerLine = this.playerGrid[r].map((v) => v === 1);
       const playerClues = getClues(playerLine);
       const solved = JSON.stringify(playerClues) === JSON.stringify(this.rowClues[r]);
       for (const t of this.rowClueTexts[r]) {
-        t.setColor(solved ? CORRECT_CLUE : PENDING_CLUE);
+        t.setColor(solved ? done : open);
       }
     }
     // Check each column
@@ -736,7 +760,7 @@ export class NonogramScene extends Phaser.Scene {
       const playerClues = getClues(playerLine);
       const solved = JSON.stringify(playerClues) === JSON.stringify(this.colClues[c]);
       for (const t of this.colClueTexts[c]) {
-        t.setColor(solved ? CORRECT_CLUE : PENDING_CLUE);
+        t.setColor(solved ? done : open);
       }
     }
   }
@@ -777,10 +801,13 @@ export class NonogramScene extends Phaser.Scene {
     const totalCells = this.solution.flat().filter(Boolean).length;
 
     // Reveal the picture name now that the player has earned it
-    this.add.text(GAME_WIDTH / 2, GAME_HEIGHT / 2 + 60, 'Picture Revealed!', {
+    // Under the buttons: the picture is the reward, so nothing may cover it.
+    const signY = this.gridTop + this.gridSize * (this.cellSize + CELL_GAP) + 92;
+    if (this.miniature) plate(this, GAME_WIDTH / 2, signY, 250, 66);
+    this.add.text(GAME_WIDTH / 2, signY - 13, 'Picture Revealed!', {
       fontFamily: 'Georgia, serif', fontSize: '22px', color: '#c4956a',
     }).setOrigin(0.5);
-    this.add.text(GAME_WIDTH / 2, GAME_HEIGHT / 2 + 88, this.imageName, {
+    this.add.text(GAME_WIDTH / 2, signY + 15, this.imageName, {
       fontFamily: 'Georgia, serif', fontSize: '16px', color: '#dda055',
       fontStyle: 'italic',
     }).setOrigin(0.5);

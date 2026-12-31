@@ -1,10 +1,15 @@
 // Play three real commissions with pointer and keyboard input. Use a fresh,
 // signed-out browser context. No fabricated saves, scores, or result events.
-// Run with Vite running: DEV_SERVER_URL=http://localhost:3200 node test/guild-playtest.mjs
+// Run: node test/guild-playtest.mjs   (DEV_SERVER_URL=... tests a server that is already running)
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
+import { startPlaytestServer } from './helpers/PlaytestServer.mjs';
 
-const url = process.env.DEV_SERVER_URL ?? 'http://localhost:3200/';
+const server = process.env.DEV_SERVER_URL ? null : startPlaytestServer(fileURLToPath(new URL('..', import.meta.url)));
+process.once('exit', () => server?.kill());
+for (const [signal, code] of [['SIGTERM', 143], ['SIGINT', 130]]) process.once(signal, () => process.exit(code));
+const url = process.env.DEV_SERVER_URL ?? await server.origin;
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1366, height: 768 }, serviceWorkers: 'block' });
 const errors = [];
@@ -18,7 +23,7 @@ const save = () => page.evaluate(() => JSON.parse(localStorage.getItem('clowder_
 const shot = name => page.screenshot({ path: 'test/screenshots/guild/' + name + '.png' });
 const sleep = ms => page.waitForTimeout(ms);
 async function canvas(x, y) {
-  const box = await page.locator('canvas').boundingBox();
+  const box = await page.locator('#game-container canvas').boundingBox();
   await page.mouse.click(box.x + x * box.width / 390, box.y + y * box.height / 844);
 }
 async function title() {
@@ -205,4 +210,5 @@ try {
   throw error;
 } finally {
   await browser.close();
+  await server?.close();
 }

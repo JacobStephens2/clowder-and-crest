@@ -6,6 +6,7 @@ import { getJob } from '../systems/JobBoard';
 import { getBondPairs, getBondRank } from '../systems/BondSystem';
 import { getChapterName, getNextChapterHint } from '../systems/ProgressionManager';
 import { getReputationLabel, getReputationBonuses } from '../systems/ReputationSystem';
+import { miniatureOn, setMiniature } from '../world3d/preference';
 import { toggleMute, isMuted, setBgmVolume, getBgmVolume } from '../systems/MusicManager';
 import { toggleSfxMute, isSfxMuted, setSfxVolume, getSfxVolume } from '../systems/SfxManager';
 import { validateAndSanitizeSave } from '../systems/SaveManager';
@@ -461,6 +462,7 @@ export function showMenuPanel(): void {
       <span style="font-size:11px;color:#8b7355;white-space:nowrap">SFX Vol</span>
       <input type="range" id="menu-vol-sfx" min="0" max="100" value="${Math.round(getSfxVolume() * 100)}" style="flex:1;accent-color:#c4956a;height:6px;touch-action:pan-y">
     </div>
+    <button class="menu-btn" id="menu-look">${miniatureOn() ? 'Use the Flat Look' : 'Use the 3D Town'}</button>
     <button class="menu-btn" id="menu-cloud">Cloud Save</button>
     <button class="menu-btn" id="menu-export">Export Save</button>
     <button class="menu-btn" id="menu-import">Import Save</button>
@@ -590,6 +592,13 @@ export function showMenuPanel(): void {
     panel.remove();
     showMenuPanel();
     deps.showToast(muted ? 'Sound effects muted' : 'Sound effects unmuted');
+  });
+
+  // Every scene picks its look as it is built, so save and start afresh.
+  document.getElementById('menu-look')!.addEventListener('click', () => {
+    setMiniature(!miniatureOn());
+    deps.saveGame(gameState!);
+    location.reload();
   });
 
   document.getElementById('menu-vol-bgm')!.addEventListener('input', (e) => {

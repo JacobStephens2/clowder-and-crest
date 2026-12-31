@@ -18,6 +18,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { devServerEnv, stubOutsideServices, waitForTitle } from './helpers/playtestPage.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -27,7 +28,8 @@ const PORTFOLIO_TARGET = '/var/www/stephens.page/screenshots/clowder.stephens.pa
 
 fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
 
-const BASE = 'http://localhost:3200';
+const PORT = process.env.PLAYTEST_PORT ?? '3200';
+const BASE = `http://localhost:${PORT}`;
 const HARD_TIMEOUT_MS = 120_000;
 
 let server;
@@ -79,9 +81,10 @@ async function tap(page, gx, gy) {
 
 async function main() {
   console.log('Starting Vite dev server...');
-  server = spawn('npm', ['run', 'dev'], {
+  server = spawn('npm', ['run', 'dev', '--', '--port', PORT, '--strictPort'], {
     stdio: ['ignore', 'pipe', 'pipe'],
     cwd: ROOT,
+    env: devServerEnv(),
     detached: true,
   });
   server.stdout?.on('data', () => {});
@@ -95,6 +98,7 @@ async function main() {
     deviceScaleFactor: 3, // produces 1170 × 2532 final pixel resolution
   });
   const page = await ctx.newPage();
+  await stubOutsideServices(page);
 
   page.on('pageerror', (e) => console.log('  PAGEERR:', e.message));
   page.on('console', (msg) => {
@@ -124,7 +128,8 @@ async function main() {
   }, JSON.stringify(save));
 
   // Reload so the title screen sees the save and shows the Continue button
-  await page.reload({ waitUntil: 'networkidle' });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await waitForTitle(page);
   await wait(5000); // let TitleScene fully render with rain particles + scene transitions
   console.log('\n=== Title screen loaded ===');
   await page.screenshot({ path: path.join(SCREENSHOT_DIR, '00-title.png') });

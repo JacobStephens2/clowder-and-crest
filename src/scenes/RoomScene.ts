@@ -9,6 +9,10 @@ import { addBondPoints } from '../systems/BondSystem';
 import { getDailyWish } from '../systems/GameSystems';
 import { playSfx } from '../systems/SfxManager';
 
+import { getCurrentPhase } from '../systems/DayTimer';
+import { mountStage } from '../world3d/mount';
+import { roomStage, type RoomStage } from '../world3d/stages/guild';
+import { PHASE_LIGHT } from '../world3d/storyMood';
 import { ALL_BREED_IDS } from '../utils/constants';
 import { TouchJoystick } from '../ui/touchJoystick';
 import { showMoveFurniturePicker } from '../ui/overlays/MoveFurniturePicker';
@@ -63,6 +67,8 @@ export class RoomScene extends Phaser.Scene {
   private playerMoveTo: ((col: number, row: number, onArrive?: () => void) => void) | null = null;
   private playerSprite: Phaser.GameObjects.Sprite | null = null;
   private playerBreed = 'wildcat';
+  /** The lit room behind the scene, or null for the painted look. */
+  private stage: RoomStage | null = null;
 
   constructor() {
     super({ key: 'RoomScene' });
@@ -87,6 +93,8 @@ export class RoomScene extends Phaser.Scene {
       this.tweens.killAll();
       this.input.keyboard?.removeAllListeners();
     });
+
+    this.stage = this.mountRoom(save);
 
     eventBus.emit('show-ui');
     eventBus.emit('set-active-tab', 'guildhall');
@@ -196,7 +204,7 @@ export class RoomScene extends Phaser.Scene {
       }).setOrigin(0.5);
     }
 
-    this.drawRoom(room.backdrop);
+    if (!this.stage) this.drawRoom(room.backdrop);
     this.drawFurniture(save);
     this.drawCats(save);
     this.drawAmbience();
@@ -214,6 +222,20 @@ export class RoomScene extends Phaser.Scene {
         this.sound.play(soundKey, { volume: 0.25, rate: pitch + (Math.random() * 0.1 - 0.05) });
       }
     });
+  }
+
+  private mountRoom(save: SaveData): RoomStage | null {
+    const rooms = getRooms(save.chapter);
+    const room = rooms.find(r => r.id === this.roomId) ?? rooms[0];
+    const open = rooms.filter(r => r !== room && save.rooms.some(s => s.id === r.id && s.unlocked));
+    return mountStage(this, () => roomStage({
+      kind: room.backdrop,
+      others: (open.length ? open : [room]).map(r => r.backdrop),
+      // Same list, order and squares as drawFurniture.
+      furniture: save.furniture.filter(f => f.room === this.roomId).map(f => ({ furnitureId: f.furnitureId, ...toWorld(f.gridX % GRID_COLS, f.gridY % GRID_ROWS) })),
+      time: PHASE_LIGHT[getCurrentPhase()] ?? 0.62,
+      left: GRID_LEFT, top: GRID_TOP, tile: TILE_SIZE, cols: GRID_COLS, rows: GRID_ROWS,
+    })) as RoomStage | null;
   }
 
   private drawRoom(backdrop: keyof typeof roomArt): void {
@@ -431,7 +453,7 @@ export class RoomScene extends Phaser.Scene {
       fish_bone_mobile: 0x6a7a7a, potted_catnip: 0x5a8a5a,
     };
 
-    allPlaced.forEach((f) => {
+    allPlaced.forEach((f, index) => {
       const col = f.gridX % GRID_COLS;
       const row = f.gridY % GRID_ROWS;
       const { x, y } = toWorld(col, row);
@@ -439,7 +461,9 @@ export class RoomScene extends Phaser.Scene {
       const size = TILE_SIZE - 8;
       const spriteKey = `furniture_${f.furnitureId}`;
 
-      if (this.textures.exists(spriteKey)) {
+      if (this.stage) {
+        // Already standing in the 3D room.
+      } else if (this.textures.exists(spriteKey)) {
         const sprite = this.add.sprite(x, y, spriteKey);
         sprite.texture.setFilter(Phaser.Textures.FilterMode.NEAREST);
       } else {
@@ -477,6 +501,7 @@ export class RoomScene extends Phaser.Scene {
         if (dist > 18) didDrag = true;
         if (didDrag) {
           dragHit.setPosition(dragX, dragY);
+          this.stage?.move(index, dragX, dragY);
           const spriteObj = this.children.getByName(`furn_sprite_${f.furnitureId}_${col}_${row}`) as Phaser.GameObjects.Sprite | null;
           if (spriteObj) spriteObj.setPosition(dragX, dragY);
         }
@@ -553,6 +578,7 @@ export class RoomScene extends Phaser.Scene {
         const grid = worldToGrid(dragHit.x, dragHit.y);
         if (maxDragDist < 28 || (grid.col === col && grid.row === row)) {
           dragHit.setPosition(x, y);
+          this.stage?.move(index, x, y);
           const spriteObj = this.children.getByName(`furn_sprite_${f.furnitureId}_${col}_${row}`) as Phaser.GameObjects.Sprite | null;
           if (spriteObj) spriteObj.setPosition(x, y);
           return;
@@ -582,14 +608,14 @@ export class RoomScene extends Phaser.Scene {
       });
 
       // Name the sprite for drag tracking
-      if (this.textures.exists(spriteKey)) {
+      if (!this.stage && this.textures.exists(spriteKey)) {
         const spriteObj = this.children.list.find(
           (c) => c instanceof Phaser.GameObjects.Sprite && (c as Phaser.GameObjects.Sprite).texture.key === spriteKey
         ) as Phaser.GameObjects.Sprite | undefined;
         if (spriteObj) spriteObj.setName(`furn_sprite_${f.furnitureId}_${col}_${row}`);
       }
 
-      if (f.furnitureId === 'lantern' || f.furnitureId === 'candle_stand') {
+      if (!this.stage && (f.furnitureId === 'lantern' || f.furnitureId === 'candle_stand')) {
         const glow = this.add.circle(x, y, 24, 0xdda055, 0.05);
         this.tweens.add({
           targets: glow, alpha: { from: 0.03, to: 0.09 },
@@ -712,7 +738,7 @@ export class RoomScene extends Phaser.Scene {
 
     const nameTag = this.add.text(x, y + 18, `${cat.name} (you)`, {
       fontFamily: 'Georgia, serif',
-      fontSize: '8px',
+      fontSize: '10px', resolution: DPR,
       color: '#dda055',
     }).setOrigin(0.5);
 
@@ -915,7 +941,7 @@ export class RoomScene extends Phaser.Scene {
 
     const nameTag = this.add.text(x, y + 18, cat.name, {
       fontFamily: 'Georgia, serif',
-      fontSize: '8px',
+      fontSize: '10px', resolution: DPR,
       color: '#c4956a',
     }).setOrigin(0.5);
 

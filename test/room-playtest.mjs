@@ -41,6 +41,7 @@ test('Room furniture moves immediately checkpoint the selected Save slot', { tim
       });
       await page.route('https://analytics.stephens.page/**', (route) => route.fulfill({ body: '' }));
       await page.route('**/api/auth/me', (route) => route.fulfill({ json: { user: null } }));
+      if (process.env.PLAYTEST_LOOK === 'flat') await page.addInitScript(() => localStorage.setItem('clowder_miniature', 'off'));
 
       // Seed a fresh browser context before boot so Continue sees all three slots.
       await page.addInitScript(async () => {
@@ -77,11 +78,17 @@ test('Room furniture moves immediately checkpoint the selected Save slot', { tim
         await page.mouse.move(...point(...to), { steps: 12 });
         await page.mouse.up();
       };
-      await drag([99, 320], [195, 368]);
+      const [bedX, bedY] = [195, 368];
+      await page.evaluate(() => { window.oldRoom = window.__clowderGame.scene.getScene('RoomScene').children.list[0]; });
+      await drag([99, 320], [bedX, bedY]);
       const rearranged = await readPlacement();
 
-      // Phaser restarts the current room after an in-grid move.
-      await page.waitForFunction(() => window.__clowderGame.scene.getScene('RoomScene').children.getByName('furn_sprite_straw_bed_3_3'));
+      // Phaser restarts the current room after an in-grid move. The bed itself is a
+      // picture or part of the 3D room; what can be dragged is there in both.
+      await page.waitForFunction(([x, y]) => {
+        const { list } = window.__clowderGame.scene.getScene('RoomScene').children;
+        return list[0] && list[0] !== window.oldRoom && list.some((o) => o.input?.draggable && Math.hypot(o.x - x, o.y - y) < 4);
+      }, [bedX, bedY]);
       await drag([195, 368], [195, 550]);
       await page.getByRole('heading', { name: 'Move Straw Bed' }).waitFor();
       await page.getByRole('button', { name: 'Kitchen', exact: true }).click();

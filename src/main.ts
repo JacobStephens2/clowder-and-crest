@@ -158,6 +158,8 @@ const config: Phaser.Types.Core.GameConfig = {
   height: GAME_HEIGHT * DPR,
   parent: 'game-container',
   backgroundColor: '#1c1b19',
+  // Scenes standing in the 3D miniature leave their background clear.
+  transparent: true,
   scale: {
     mode: Phaser.Scale.FIT,
     autoCenter: Phaser.Scale.CENTER_BOTH,
@@ -198,8 +200,32 @@ const game = new Phaser.Game(config);
   const isCapacitor = !!(window as any).Capacitor?.isNativePlatform?.();
   const isViteDev = window.location.port === '3200';
   if ('serviceWorker' in navigator && !isCapacitor && !isViteDev) {
+    // On a first visit most files arrive before the worker exists to save
+    // them. Remember them all (browsers list only 250 by default) and ask
+    // again once the worker is listening, or offline play would be blank.
+    if (!navigator.serviceWorker.controller) {
+      performance.setResourceTimingBufferSize(3000);
+      navigator.serviceWorker.addEventListener('controllerchange', async () => {
+        const seen = new Set(performance.getEntriesByType('resource').map((e) => e.name)
+          .filter((url) => url.startsWith(`${location.origin}/`) && !url.startsWith(`${location.origin}/api/`)));
+        for (const url of seen) await fetch(url).then((r) => r.blob()).catch(() => {});
+      }, { once: true });
+    }
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('/sw.js').catch((err) => {
+      // Workers up to v2.8.0 kept the page of the very first visit for offline
+      // play, and a browser may leave one in charge for many visits. It does
+      // file this visit's page with the scripts, so put that copy in its place.
+      void (async () => {
+        const names = await caches.keys();
+        const [scripts, pages] = ['clowder-runtime', 'clowder-static'].map((name) => names.find((n) => n.startsWith(name)));
+        const page = scripts && pages && await (await caches.open(scripts)).match(location.href.split('#')[0]);
+        const mine = document.querySelector<HTMLScriptElement>('script[type=module][src]')?.getAttribute('src');
+        if (!page || !mine || !(await page.clone().text()).includes(mine)) return;
+        const kept = await caches.open(pages);
+        await kept.put('/index.html', page.clone());
+        if (await kept.match('/')) await kept.put('/', page);
+      })().catch(() => {});
+      navigator.serviceWorker.register('/sw.js').then((worker) => worker.update()).catch((err) => {
         console.warn('Service worker registration failed:', err);
       });
     });
@@ -325,6 +351,7 @@ if (pauseBtn) {
       pauseBtn.style.color = '#c4956a';
       // Block all input with a full-screen overlay
       pauseOverlay = document.createElement('div');
+      pauseOverlay.id = 'pause-screen';
       pauseOverlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.7);z-index:9998;display:flex;align-items:center;justify-content:center;flex-direction:column;cursor:pointer;';
       pauseOverlay.innerHTML = `
         <div style="color:#c4956a;font-family:Georgia,serif;font-size:32px;margin-bottom:8px">Paused</div>
@@ -492,8 +519,13 @@ function canUseDesk(): boolean {
 }
 
 function refreshDesk(): void {
-  if (!gameState || !wide.matches || !document.body.classList.contains('in-town')) return;
+  if (!gameState || !document.body.classList.contains('in-town')) return;
   const home = document.body.classList.contains('at-home');
+  // A phone has no desk, but a stray who has joined must still leave the 3D street.
+  if (!wide.matches) {
+    if (!home) (game.scene.getScene('TownMapScene') as TownMapScene).refreshStreet();
+    return;
+  }
   renderGuildDesk(gameState, guildWishBanner, home ? selectedRoom : undefined);
   if (!home) (game.scene.getScene('TownMapScene') as TownMapScene).refreshStreet();
 }

@@ -4,7 +4,7 @@
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 
-const url = process.env.DEV_SERVER_URL ?? 'http://localhost:3200/';
+const url = process.env.DEV_SERVER_URL ?? `http://localhost:${process.env.PLAYTEST_PORT ?? '3200'}/`;
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1512, height: 828 }, serviceWorkers: 'block' });
 const errors = [];
@@ -24,7 +24,7 @@ const wait = ms => page.waitForTimeout(ms);
 const click = selector => page.locator(selector).click();
 const save = () => page.evaluate(() => JSON.parse(localStorage.getItem('clowder_save_slot_1')));
 async function canvas(x, y) {
-  const r = await page.locator('canvas').boundingBox();
+  const r = await page.locator('#game-container canvas').boundingBox();
   await page.mouse.click(r.x + x * r.width / 390, r.y + y * r.height / 844);
 }
 async function start(fixture) {
@@ -162,8 +162,13 @@ try {
   await page.waitForSelector('#cat-interact-close');
   assert.match(await page.locator('.cat-interaction-overlay').innerText(), /Mist/);
   await click('#cat-interact-close');
+  // The shop opens from the workbench inside the carpenter's.
   await click('[data-door=carpenter]');
+  await page.waitForFunction(() => window.__clowderGame.scene.getScene('BuildingInteriorScene').room);
+  await page.evaluate(() => { const { room } = window.__clowderGame.scene.getScene('BuildingInteriorScene'); room.visit(room.spots.find(s => s.act === 'shop')); });
   await click('#shop-close');
+  await click('.place-exit');
+  await page.waitForSelector('.street-player');
   await click('[data-door=castle]');
   await page.waitForFunction(() => window.__clowderGame.scene.isActive('BuildingInteriorScene'));
   await wait(300);
