@@ -12,7 +12,7 @@ import { openOffers } from '../systems/Workday';
 import type { JobDef } from '../systems/JobBoard';
 import { getCurrentPhase } from '../systems/DayTimer';
 
-import { miniatureOn } from '../world3d/mount';
+import { miniatureOn } from '../world3d/preference';
 import { world3d } from '../world3d/engine';
 import { playSfx } from '../systems/SfxManager';
 import { getReputationRecruitModifier } from '../systems/ReputationSystem';

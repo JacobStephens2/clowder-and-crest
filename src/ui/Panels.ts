@@ -6,7 +6,7 @@ import { getJob } from '../systems/JobBoard';
 import { getBondPairs, getBondRank } from '../systems/BondSystem';
 import { getChapterName, getNextChapterHint } from '../systems/ProgressionManager';
 import { getReputationLabel, getReputationBonuses } from '../systems/ReputationSystem';
-import { miniatureOn, setMiniature } from '../world3d/mount';
+import { miniatureOn, setMiniature } from '../world3d/preference';
 import { toggleMute, isMuted, setBgmVolume, getBgmVolume } from '../systems/MusicManager';
 import { toggleSfxMute, isSfxMuted, setSfxVolume, getSfxVolume } from '../systems/SfxManager';
 import { validateAndSanitizeSave } from '../systems/SaveManager';
