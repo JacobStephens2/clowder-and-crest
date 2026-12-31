@@ -165,3 +165,90 @@
   .street-cat:not(.street-player) img { animation:street-idle 3.8s ease-in-out infinite; }
   @keyframes street-idle { 50% { transform:translateY(-53%); } }
 }
+
+/* ── The 3D town, on every size of screen ──
+   The picture is drawn behind the page; these are the buttons pinned to it. */
+body.town-3d #town-street {
+  display: block; position: absolute; inset: 0; color: #ffebcb; cursor: pointer; container-type: normal;
+}
+body.town-3d #town-street::before { content: none; }
+/* On a phone the signs must sit above the game canvas, which takes the taps. */
+body.town-3d :is(.town-places, .town-signs, .street-cats, .street-merchant, .street-walking) { z-index: 5; }
+body.town-3d .street-cats, body.town-3d .town-signs { position: absolute; inset: 0; pointer-events: none; }
+#town-street .town-tag {
+  position: absolute; left: 0; top: 0; pointer-events: auto; cursor: pointer; width: auto; aspect-ratio: auto;
+  font: 15px/1.2 Georgia, serif; white-space: nowrap; will-change: transform; border-radius: 3px;
+}
+#town-street .town-tag[hidden] { display: none; }
+#town-street .town-tag[data-door] {
+  padding: 9px 13px; color: #ffe8bf; background: #291c16f0; border: 1px solid #c68d4c; box-shadow: 0 3px 10px #0905068c;
+}
+#town-street .town-tag[data-door]::after {
+  content: ''; position: absolute; left: calc(50% - 4px); top: calc(100% + 5px); width: 8px; height: 8px;
+  transform: rotate(45deg); background: #ffd07b; box-shadow: 0 0 10px 3px #ff9e38bd; pointer-events: none;
+}
+#town-street .town-tag[data-door]:is(:hover, :focus-visible, .destination) {
+  color: #fff2bd; background: #63371b; border-color: #ffda87; box-shadow: 0 0 16px #ffb95b80;
+}
+/* Cats and visitors: the button is the animal itself, with its name underneath. */
+#town-street :is(.street-friend, .street-stray, .street-merchant, .street-player) { width: 92px; height: 58px; padding: 0; background: none; border: 0; }
+#town-street .street-merchant { height: 88px; width: 72px; }
+#town-street .town-tag > span {
+  position: absolute; left: 50%; top: calc(100% + 1px); transform: translateX(-50%); display: block; max-width: 46vw; overflow: hidden; text-overflow: ellipsis;
+  padding: 3px 9px; border-radius: 3px; font-size: 14px; color: #ffe4a7; background: #211414e6; border: 1px solid #815e3c; box-shadow: 0 2px 8px #10050970;
+}
+#town-street .street-player { pointer-events: none; }
+#town-street .street-player > span { border-color: #edb65c; }
+#town-street :is(.street-player, .street-stray)::before {
+  position: absolute; top: -13px; left: 50%; transform: translateX(-50%); content: '◆'; color: #ffcc70; font: 14px Georgia, serif; text-shadow: 0 1px 4px #0d0503, 0 0 2px #0d0503;
+  background: none; border: 0; padding: 0;
+}
+#town-street .street-stray::before {
+  content: '?'; top: -18px; font: bold 16px/20px Georgia, serif; width: 22px; text-align: center; color: #ffe1a1; background: #291c16f2; border: 1px solid #ffcc70; border-radius: 50%;
+}
+#town-street .town-tag:is(:hover, :focus-visible) > span { color: #fff8d7; background: #5e391f; border-color: #ffcc70; }
+#town-street .town-tag:focus-visible { outline: 2px solid #ffda87; outline-offset: 2px; }
+body.town-3d .street-walking {
+  position: absolute; left: 50%; top: 92px; transform: translateX(-50%); pointer-events: none; text-align: center; white-space: nowrap;
+}
+body.town-3d .street-walking:not(:empty) {
+  padding: 7px 15px; font: 15px Georgia, serif; color: #ffe1a4; background: #191019df; border: 1px solid #906744; border-radius: 3px;
+}
+/* Every place in town is one press away, even when its sign is out of view. */
+.town-places { position: absolute; left: 10px; top: 48px; }
+#town-street .town-places button {
+  cursor: pointer; font: 14px Georgia, serif; color: #ffe2af; background: #291c16f0; border: 1px solid #a9763f; padding: 9px 13px; border-radius: 3px; white-space: nowrap;
+}
+#town-street .town-places button:is(:hover, :focus-visible) { color: #fff2bd; background: #63371b; }
+#town-places-list { display: none; }
+.town-places.open #town-places-list {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 6px; width: min(370px, calc(100vw - 20px)); padding: 8px; background: #1d1414f2; border: 1px solid #906744;
+}
+.town-places small {
+  display: inline-block; min-width: 1.35em; padding: 0 3px; font: bold 12px/1.35 Georgia, serif; text-align: center; color: #271707; background: #ffce74; border-radius: 9px;
+}
+body.town-3d:not(.in-square) #town-street { display: none; }
+
+@media (max-width: 959px), (max-height: 599px) {
+  body.town-3d .street-heading { display: none; }
+  body.town-3d #town-street .town-places #town-places-list button { padding: 12px 4px; }
+}
+@media (min-width: 960px) and (min-height: 600px) {
+  body.town-3d.in-square #town-street { position: fixed; inset: 0; isolation: isolate; cursor: pointer; }
+  body.town-3d.in-square.desk-blocked #town-street:not(:has(.destination)) { filter: none; }
+  /* While a panel is open the town waits in the half-light behind it. */
+  body.town-3d.in-square.desk-blocked:not(:has(#town-street .destination)) #world3d { filter: brightness(.55); }
+  body.town-3d .street-heading { left: 3%; top: calc(var(--mast) + 3vh); }
+  body.town-3d .street-walking { top: calc(var(--mast) + 5vh + 54px); left: 45%; }
+  .town-places { left: 47.5%; top: calc(var(--mast) + 5vh); transform: translateX(-50%); }
+  #town-street .town-tag { font-size: clamp(15px, 1.15vw, 18px); }
+}
+@media (min-width: 1200px) and (min-height: 600px) {
+  .town-places-open { display: none; }
+  #town-places-list, .town-places.open #town-places-list {
+    display: flex; width: auto; gap: 0; margin: 0; padding: 0; background: #291c16f0; border: 1px solid #906744; box-shadow: 0 3px 12px #12060880;
+  }
+  #town-street #town-places-list button { border: 0; border-radius: 0; background: none; font-size: clamp(13px, .98vw, 17px); padding: 10px clamp(7px, .72vw, 16px); }
+  #town-street #town-places-list button + button { border-left: 1px solid #5d412f; }
+  #town-street #town-places-list button:is(:hover, :focus-visible) { background: #63371b; }
+}
