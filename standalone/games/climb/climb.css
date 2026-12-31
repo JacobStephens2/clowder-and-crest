@@ -1,0 +1,20 @@
+.ui .hint{bottom:auto;top:max(64px,13%)}
+.track{position:absolute;left:calc(env(safe-area-inset-left) + 9px);top:25%;bottom:16%;width:8px;border-radius:4px;background:#150c26a0;box-shadow:0 0 0 2px #fdeed240;pointer-events:none}
+.track i{position:absolute;left:0;right:0;bottom:0;border-radius:4px;background:#48c8d8}
+.track b{position:absolute;left:-5px;width:18px;height:18px;margin-bottom:-9px;border-radius:50%;background:#ffe3a0;box-shadow:0 0 0 3px #7a2f2c}
+.track::before{content:'';position:absolute;left:-6px;top:-24px;width:20px;height:20px;background:#ffc74f;clip-path:polygon(50% 0,72% 14%,80% 62%,100% 82%,62% 82%,50% 100%,38% 82%,0 82%,20% 62%,28% 14%)}
+.track.open::before{display:none}
+body:not([data-state=play]) .track{visibility:hidden}
+.panel{position:absolute;inset:0;z-index:5;overflow:auto;padding:max(14px,env(safe-area-inset-top)) 14px 24px;background:#1a0f26f2;display:grid;align-content:start;justify-items:center;gap:12px;text-align:center}
+.panel[hidden],body[data-state=play] .panel{display:none}
+.panel h2{margin-top:4px}.panel h3{margin:8px 0 0;font-size:18px;color:#ffe3a0;grid-column:1/-1}
+.grid{display:grid;grid-template-columns:repeat(5,minmax(52px,76px));gap:8px;justify-content:center}
+.grid button{height:58px;border-radius:6px;background:#3a2748;box-shadow:inset 0 0 0 2px #7a5a80;font-size:20px;line-height:1.1;padding:0}
+.grid button.now{box-shadow:inset 0 0 0 3px #ffd98a;background:#3f7a58}.grid button:disabled{opacity:.35;cursor:default}
+.grid small{display:block;font-size:14px;letter-spacing:1px;color:#ffc74f}.grid small s{color:#6b567a;text-decoration:none}
+.cats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;width:min(720px,100%)}
+.cats button{display:grid;justify-items:center;gap:2px;padding:8px 8px 12px;border-radius:8px;background:#3a2748;box-shadow:inset 0 0 0 2px #7a5a80;font-size:16px;min-height:150px}
+.cats .now{box-shadow:inset 0 0 0 3px #ffd98a;background:#3f7a58}.cats img{width:102px;height:76px;object-fit:cover;object-position:50% 60%;image-rendering:pixelated}
+.cats button:disabled img{filter:brightness(0) opacity(.6)}.cats strong{font-size:20px;color:#ffe3a0}
+@media(max-height:460px){.track{top:27%;bottom:12%}}
+@media(max-height:460px){.cats{grid-template-columns:repeat(6,1fr);gap:6px}.cats button{min-height:120px;font-size:14px;padding:4px}.cats img{width:80px;height:56px}}
