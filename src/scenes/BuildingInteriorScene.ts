@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { eventBus } from '../utils/events';
 import { DPR, GAME_WIDTH, GAME_HEIGHT } from '../utils/constants';
 import { playSfx } from '../systems/SfxManager';
-import { getCurrentPhase, isPaused } from '../systems/DayTimer';
+import { getCurrentPhase } from '../systems/DayTimer';
 import { TouchJoystick } from '../ui/touchJoystick';
 import { getGameState, getWorkedCatIds } from '../main';
 import { mountStage } from '../world3d/mount';
@@ -253,7 +253,7 @@ export class BuildingInteriorScene extends Phaser.Scene {
     });
     this.keys = this.input.keyboard?.addKeys({ up: 'UP', down: 'DOWN', left: 'LEFT', right: 'RIGHT', w: 'W', a: 'A', s: 'S', d: 'D' }) as typeof this.keys ?? null;
     const escape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || isPaused()) return;
+      if (event.key !== 'Escape' || document.getElementById('pause-screen')) return;
       const close = document.querySelector<HTMLButtonElement>('#overlay-layer :is(.menu-overlay, .panel:not(.hidden)) .panel-close');
       if (close) close.click();
       else if (!this.busy()) this.exit();
@@ -277,9 +277,10 @@ export class BuildingInteriorScene extends Phaser.Scene {
     return true;
   }
 
-  /** True while a shop, menu or story covers the room. */
+  /** True while a shop, menu, story or the pause screen covers the room. A stopped
+   *  day clock is no sign of that: it stands still all through a day of rest. */
   private busy(): boolean {
-    return isPaused() || !!document.querySelector('#overlay-layer > :not(#status-bar, #bottom-bar, .hidden, .toast, .place-line, .place-exit), .narrative-overlay, .day-transition-overlay');
+    return !!document.querySelector('#pause-screen, #overlay-layer > :not(#status-bar, #bottom-bar, .hidden, .toast, .place-line, .place-exit), .narrative-overlay, .day-transition-overlay');
   }
 
   private say(name: string, line: string, linger = 7000): void {
