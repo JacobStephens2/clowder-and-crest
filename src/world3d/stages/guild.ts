@@ -18,7 +18,7 @@ const SLOPE = Math.sin(PITCH);
 const RISE = Math.cos(PITCH);
 
 /** Roof over the top room, with a lit dormer at each side of the guild's name. */
-function guildRoof(kit: Kit, w: number, y: number, dormers: number): void {
+function guildRoof(kit: Kit, w: number, y: number, dormers: number, smoke = true): void {
   kit.put(0, 0, -2.2, 0, () => kit.gable(w, 4.6, 3.4, y, '#5d5478', '#b8a08c', .5));
   for (const s of [-1, 1]) if (dormers) kit.put(s * dormers, y + .25, -.2, 0, () => {
     kit.box('plaster', '#c8a888', 1, 1, 1.4, 0, 0, -.5);
@@ -27,7 +27,7 @@ function guildRoof(kit: Kit, w: number, y: number, dormers: number): void {
     kit.light(0, .4, .9, .7, 2.6);
   });
   kit.box('stone', '#7a6878', .8, 2.4, .7, 2.6, y + 2.3, -2.4);
-  kit.smoke(2.6, y + 4.9, -2.4);
+  if (smoke) kit.smoke(2.6, y + 4.9, -2.4);
 }
 
 /** Neighbouring houses, only where the window is wide enough to show them. */
@@ -135,9 +135,10 @@ const WALL_FOOT = .655;
 export function deskStage(options: { rooms: HouseRoom[]; time: number; aspect: number }): Stage {
   const { rooms, time, aspect } = options;
   const kit = new Kit(29);
-  // The rooms wait in line behind one another, all within reach of the camera.
-  const apart = 30;
   const high = 10 / aspect;
+  // The rooms wait in line behind one another: far enough that the next roof
+  // stays out of a tall picture, near enough for the camera to reach them all.
+  const apart = Math.min(50, Math.max(30, (high + 5.4) / SLOPE));
   const h = high * WALL_FOOT / RISE;
   const depth = high * (1 - WALL_FOOT) / SLOPE;
   rooms.forEach((room, i) => {
@@ -148,7 +149,7 @@ export function deskStage(options: { rooms: HouseRoom[]; time: number; aspect: n
       waiting(kit, room, -1.6, .8, 1.1);
       for (const s of [-1, 1]) { kit.box('stone', '#857a8c', 1.1, h + 6, depth, s * 5.56, -5, depth / 2); kit.box('plank', PALETTE.timber, .3, h + 5, .3, s * 5.2, -5, depth); }
       kit.box('stone', '#7a7084', 12, 5, .4, 0, -5, depth);
-      guildRoof(kit, 11.4, h, 0);
+      guildRoof(kit, 11.4, h, 0, false);
       kit.floor('cobble', '#7a6e84', 60, 14, 0, -4.4, depth + 6);
       neighbours(kit, 0, -2, 8.6, 14);
       for (const s of [-1, 1]) kit.lampPost(s * 7, depth + 1, -3);
@@ -176,7 +177,7 @@ export function deskStage(options: { rooms: HouseRoom[]; time: number; aspect: n
   };
   return {
     group: kit.finish(), flames: kit.flames, view, mood: { time: Math.max(.5, time), indoor: true, lamps: 1.1 }, focus, update,
-    shadow: { center: new THREE.Vector3(), size: 44 },
+    shadow: { center: new THREE.Vector3(), size: apart + 14 },
   };
 }
 
