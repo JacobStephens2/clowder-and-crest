@@ -241,3 +241,12 @@
   .hall-cat img { animation:hall-idle 3.6s ease-in-out infinite; animation-delay:inherit; }
   .guild-desk[inert] .hall-cat img { animation-play-state:paused; }
 }
+
+/* With the miniature on, the picture frame is a real window onto the lit room
+   drawn behind the page. The labels, cats and buttons over it do not move. */
+@media (min-width:960px) and (min-height:600px) {
+  body.world3d.at-home .hall-room { background:none; border-color:#906744; box-shadow:0 0 0 1px #201413,0 10px 32px #0b050766; padding:0; }
+  body.world3d.at-home .hall-tabs { background:#241b19; border-bottom:var(--brass); }
+  /* At this size the painted rooms are finer than the built ones, so they stay in the frame and the 3D house stands around them. */
+  body.world3d.at-home .hall-title { text-shadow:0 2px 0 #140d16,0 0 10px #140d16,0 0 18px #140d16; }
+}

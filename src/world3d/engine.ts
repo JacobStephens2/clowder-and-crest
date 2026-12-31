@@ -101,8 +101,8 @@ class World3D {
   /** CSS pixels per miniature pixel, before the device rounds it. */
   private grain = 1.5;
   private samples = 2;
-  /** The 390 x 844 playfield in window pixels. */
-  private field = { x: 0, y: 0, scale: 1 };
+  /** The 390 x 844 playfield in window pixels. The page stretches it to its column, so each axis has its own scale. */
+  private field = { x: 0, y: 0, sx: 1, sy: 1 };
   private w = 0;
   private h = 0;
   canvas?: HTMLCanvasElement;
@@ -313,13 +313,13 @@ class World3D {
       u.uF.value = Math.max(.7, d / 55);
       return this.lens;
     }
-    const { x: fx, y: fy, scale } = this.field;
+    const { x: fx, y: fy, sx, sy } = this.field;
     const cam = this.ortho;
     // Window edges expressed in world units, measured from the board's origin.
-    cam.left = ((0 - fx) / scale - view.x) / view.unit;
-    cam.right = ((window.innerWidth - fx) / scale - view.x) / view.unit;
-    cam.top = -((0 - fy) / scale - view.y) / view.unit;
-    cam.bottom = -((window.innerHeight - fy) / scale - view.y) / view.unit;
+    cam.left = ((0 - fx) / sx - view.x) / view.unit;
+    cam.right = ((window.innerWidth - fx) / sx - view.x) / view.unit;
+    cam.top = -((0 - fy) / sy - view.y) / view.unit;
+    cam.bottom = -((window.innerHeight - fy) / sy - view.y) / view.unit;
     const back = 60;
     cam.near = 1;
     cam.far = 160;
@@ -338,12 +338,11 @@ class World3D {
     if (!this.renderer || !this.canvas) return;
     const box = document.getElementById('game-container')?.getBoundingClientRect();
     if (box?.width) {
-      const scale = Math.min(box.width / GAME_WIDTH, box.height / GAME_HEIGHT);
-      // Phaser stretches its canvas to the container, so the wider axis decides.
-      this.field = { x: box.left + (box.width - GAME_WIDTH * scale) / 2, y: box.top + (box.height - GAME_HEIGHT * scale) / 2, scale };
+      // The page's CSS stretches the game's canvas over the whole container, unevenly on tall windows.
+      this.field = { x: box.left, y: box.top, sx: box.width / GAME_WIDTH, sy: box.height / GAME_HEIGHT };
     }
     const dpr = window.devicePixelRatio || 1;
-    const cell = Math.max(1, Math.round(this.grain * dpr * Math.min(1.5, Math.max(1, this.field.scale)))) / dpr;
+    const cell = Math.max(1, Math.round(this.grain * dpr * Math.min(1.5, Math.max(1, Math.min(this.field.sx, this.field.sy))))) / dpr;
     this.w = Math.ceil(window.innerWidth / cell);
     this.h = Math.ceil(window.innerHeight / cell);
     this.renderer.setPixelRatio(1);
@@ -375,10 +374,10 @@ class World3D {
 
   // ── coordinates ──
   toWindow(gameX: number, gameY: number): { x: number; y: number } {
-    return { x: this.field.x + gameX * this.field.scale, y: this.field.y + gameY * this.field.scale };
+    return { x: this.field.x + gameX * this.field.sx, y: this.field.y + gameY * this.field.sy };
   }
   toGame(windowX: number, windowY: number): { x: number; y: number } {
-    return { x: (windowX - this.field.x) / this.field.scale, y: (windowY - this.field.y) / this.field.scale };
+    return { x: (windowX - this.field.x) / this.field.sx, y: (windowY - this.field.y) / this.field.sy };
   }
   /** Where a world point lands in the window. `behind` is true off camera. */
   project(point: THREE.Vector3): { x: number; y: number; behind: boolean } {
