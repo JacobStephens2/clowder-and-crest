@@ -35,7 +35,7 @@ export function crowd(group: THREE.Group, pitch: number, places: { sprite: strin
 }
 
 let softDot: THREE.CanvasTexture | null = null;
-/** Round blur, made once and kept: halos and contact shadows both use it. */
+/** Round blur for halos, made once and kept. */
 function blur(): THREE.CanvasTexture {
   if (softDot) return softDot;
   const canvas = document.createElement('canvas');
@@ -83,9 +83,9 @@ export function halos(group: THREE.Group, count: number, pitch: number): Swarm {
   swarm.mesh.renderOrder = 5;
   return swarm;
 }
-/** Soft dark spots that pin the flat fighters to the floor. */
+/** Dark spots that pin the flat fighters to the floor. */
 export function footShadows(group: THREE.Group, count: number): Swarm {
-  const swarm = new Swarm(group, new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ color: '#0a0512', map: blur(), transparent: true, opacity: .8, depthWrite: false }), count, -Math.PI / 2);
+  const swarm = new Swarm(group, new THREE.CircleGeometry(1, 14), new THREE.MeshBasicMaterial({ color: '#0a0512', transparent: true, opacity: .5, depthWrite: false }), count, -Math.PI / 2);
   swarm.mesh.renderOrder = 1;
   return swarm;
 }
