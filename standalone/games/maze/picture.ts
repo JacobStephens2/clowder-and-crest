@@ -8,7 +8,7 @@ import type { Level } from './levels';
 import { DX, DY, HOUSE, ROOF, type Dir } from './town';
 
 interface Bit { glyph: Glyph; x: number; y: number; z: number; vx: number; vy: number; vz: number; fall: number; life: number; full: number; size: number; grow: number; color: string; spin: number; turn: number; shine: number }
-const MIND = { hound: '#ffa02e', bulldog: '#ff4a3c', collie: '#5fd8ff' } as const;
+const MIND = { hound: '#ffa02e', bulldog: '#ff5a48', collie: '#5fd8ff' } as const;
 const TURN = [0, -Math.PI / 2, Math.PI, Math.PI / 2];
 const ease = (a: number, b: number, k: number) => a + (b - a) * k;
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -248,7 +248,7 @@ export class Picture {
               sideways = -sideways;
               if (m === 0 && q < d.t + .1) continue;
               const step = m + q; const fade = (1 - step / (d.plan.length + .6)) * (.72 + .28 * Math.sin(t * 9 - step * 1.7));
-              G.add('paw', px + (nx - px) * q + ox + (ny - py) * sideways * .13, .045, py + (ny - py) * q + oz + (nx - px) * sideways * .13, .34, col, Math.max(.12, fade), a, .34, 1.35);
+              G.add('paw', px + (nx - px) * q + ox + (ny - py) * sideways * .13, .045, py + (ny - py) * q + oz + (nx - px) * sideways * .13, .36, col, Math.max(.16, fade), a, .36, 1.7);
             }
             px = nx; py = ny;
           });
@@ -285,6 +285,8 @@ export class Picture {
     }
 
     // ── things in the street ──
+    // Cat's paws on the planks: this way is hers alone.
+    g.town.cell.forEach((k, i) => { if (k === ROOF) for (const q of [-1, 1]) { const across = g.type(g.next(i, 0)) !== HOUSE || g.type(g.next(i, 2)) !== HOUSE; G.add('paw', g.x(i) + ox + (across ? q * .22 : q * .1), .5, g.y(i) + oz + (across ? q * .1 : q * .22), .3, '#fff0b8', .55 + .25 * Math.sin(t * 4 + q), across ? -Math.PI / 2 : 0, .3, 1.2); } });
     g.lamps.forEach((l, i) => {
       const at = s.lampAt[i]; const lit = l.out <= 0 ? 1 : l.out < 120 ? .12 + .12 * Math.sin(l.out * .5) : 0;
       this.lampGlow[i] = ease(this.lampGlow[i], lit, Math.min(1, delta * 12));

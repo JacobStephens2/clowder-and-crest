@@ -106,7 +106,8 @@ export class Round {
   shut(i: number): boolean { return this.gates.some(g => g.tile === i && g.shut > 0); }
   px(m: Mover): number { return this.x(m.tile) + DX[m.dir] * m.t; }
   py(m: Mover): number { return this.y(m.tile) + DY[m.dir] * m.t; }
-  private catOpen(i: number): boolean { return this.type(i) !== HOUSE && !this.shut(i); }
+  /** A cat slips between the bars of a shut gate; only dogs are too big. */
+  private catOpen(i: number): boolean { return this.type(i) !== HOUSE; }
   private dogOpen(i: number): boolean { return this.type(i) === STREET && !this.shut(i); }
   /** Steps on foot from one square to every other, for dogs. -1 where there is no way. */
   ways(from: number, rats = false): Int16Array {
@@ -254,7 +255,7 @@ export class Round {
   /** At a wall: follow the street round where there is only one way on, else stop and wait. */
   private bend(): void {
     const c = this.cat;
-    const ways = ([0, 1, 2, 3] as Dir[]).filter(d => d !== back(c.dir) && this.type(this.next(c.tile, d)) === STREET && !this.shut(this.next(c.tile, d)));
+    const ways = ([0, 1, 2, 3] as Dir[]).filter(d => d !== back(c.dir) && this.type(this.next(c.tile, d)) === STREET);
     if (ways.length === 1 && this.type(c.tile) === STREET) { c.dir = ways[0]; return; }
     c.moving = false; c.t = 0;
   }
@@ -300,7 +301,7 @@ export class Round {
     const ax = this.x(a), ay = this.y(a), bx = this.x(b), by = this.y(b);
     if (ax !== bx && ay !== by) return false;
     const d = (ax < bx ? 0 : ax > bx ? 2 : ay < by ? 1 : 3) as Dir;
-    for (let i = a, k = 0; k < 40; k++, i = this.next(i, d)) { if (i < 0 || !this.catOpen(i) && i !== a) return false; if (i === b) return true; }
+    for (let i = a, k = 0; k < 40; k++, i = this.next(i, d)) { if (i < 0 || i !== a && (!this.catOpen(i) || this.shut(i))) return false; if (i === b) return true; }
     return false;
   }
   private dirTo(a: number, b: number): Dir { return this.x(b) > this.x(a) ? 0 : this.x(b) < this.x(a) ? 2 : this.y(b) > this.y(a) ? 1 : 3; }
@@ -445,9 +446,10 @@ export class Round {
     }
     if (d.pause > 0) { d.pause--; return; }
     if (d.state === 'wind') { if (--d.timer <= 0) { d.state = 'charge'; this.tell('charge', this.px(d), this.py(d), d.id); } else return; }
-    if (d.state === 'dizzy' || d.state === 'howl') { if (--d.timer <= 0) d.state = 'hunt'; return; }
-    if (d.state === 'flee' && --d.timer <= 0) d.state = 'hunt';
-    if (d.state === 'wrap' && --d.timer <= 0) { d.state = 'hunt'; d.pause = 20; }
+    // Coming to their senses takes a moment, so the turn of the tables is seen, not felt.
+    if (d.state === 'dizzy' || d.state === 'howl') { if (--d.timer <= 0) { d.state = 'hunt'; d.pause = 26; } return; }
+    if (d.state === 'flee' && --d.timer <= 0) { d.state = 'hunt'; d.pause = 26; return; }
+    if (d.state === 'wrap' && --d.timer <= 0) { d.state = 'hunt'; d.pause = 26; return; }
     if (d.state === 'lure' && --d.timer <= 0) d.state = 'hunt';
     if (d.state === 'lost') { if (--d.timer > 0) return; d.state = 'hunt'; d.plan = []; d.goal = this.somewhere(); }
     if (d.t === 0) {

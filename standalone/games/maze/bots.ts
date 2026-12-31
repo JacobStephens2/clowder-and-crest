@@ -86,3 +86,4 @@ if (mode === 'search') for (let i = from; i <= to; i++) {
   }
   console.log(i, best.seed, best.score.toFixed(2), best.note);
 }
+if (mode === 'par') for (let i = from; i <= to; i++) { const b = tally(LEVELS[i - 1], 'usual', tries), a = tally(LEVELS[i - 1], 'good', tries); console.log(i, Math.max(12, Math.round((b.secs + a.secs) / 2 * 1.08)), a.secs.toFixed(0), b.secs.toFixed(0)); }

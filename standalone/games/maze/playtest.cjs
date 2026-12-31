@@ -29,12 +29,12 @@ const [, , url, how = 'touch', from = '2'] = process.argv; const touch = how ===
   for (let round = 0; round < 3 && !wins; round++) {
     await T('__solo.game.test.coach()'); const end = Date.now() + 40000;
     while (await state() === 'play' && Date.now() < end) {
-      for (const w of await T('__solo.game.test.wishes()')) { const was = await T('__solo.game.test.round().cat.dir'); await act(w); if (w !== 'act') { turns++; const d = ['right', 'down', 'left', 'up'].indexOf(w); const now = await T('({d:__solo.game.test.round().cat.dir,w:__solo.game.test.round().cat.want,o:__solo.game.test.round().over})'); if (now.d === d || now.w === d || now.o) taken++; void was; } }
+      for (const w of await T('__solo.game.test.wishes()')) { await act(w); if (w !== 'act') { turns++; const d = ['right', 'down', 'left', 'up'].indexOf(w); const h = await T('__solo.game.test.heard()'); if (h.length === 1 && h[0] === d || await state() !== 'play') taken++; else console.log('  sent', d, 'heard', JSON.stringify(h)); } }
       await p.waitForTimeout(15);
     }
     if (await T('__solo.game.test.round().over') === 'won') wins++; else if (await state() === 'over') { if (touch) await p.tap('.card .main'); else await p.click('.card .main'); }
   }
-  check(`won with real ${how}`, wins === 1); check('every turn reached the cat', turns > 0 && taken >= turns * .97, `${taken} of ${turns}`);
+  check(`won with real ${how}`, wins === 1); check('every turn reached the cat', turns > 0 && taken === turns, `${taken} of ${turns}`);
   await p.waitForTimeout(1300); if (touch) await p.tap('.card .main'); else await p.keyboard.press('Enter'); await p.waitForTimeout(900);
   check('next alley starts', await state() === 'play', await T('__solo.game.test.round().spec.name'));
   await p.keyboard.press('KeyP'); await p.waitForTimeout(80); check('P pauses', await state() === 'pause'); await p.keyboard.press('Escape'); await p.waitForTimeout(80); check('Escape goes on', await state() === 'play');

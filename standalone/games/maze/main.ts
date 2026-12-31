@@ -45,7 +45,10 @@ void launch({
     const tune = new Tune(sound);
     const swipe = new Swipe();
     const turns: Dir[] = [];
-    let act = false, finger = false, hold = 0, slow = 1, owed = 0, wait = 0, ending = 0, tip = '', seconds = 0, wantNext: number | null = null, sayRest = 0;
+    /** The last turns heard from the hand, for the tests. */
+    const heard: Dir[] = [];
+    const ask = (d: Dir) => { turns.push(d); heard.push(d); if (heard.length > 60) heard.shift(); };
+    let first = false, act = false, finger = false, hold = 0, slow = 1, owed = 0, wait = 0, ending = 0, tip = '', seconds = 0, wantNext: number | null = null, sayRest = 0;
     let result: Parameters<typeof host.over>[0] | null = null;
 
     /** Same alley: only the round is new, and play goes on within a blink. */
@@ -58,7 +61,8 @@ void launch({
       demo = null; turns.length = 0; act = false; hold = 0; slow = 1; owed = 0; wait = 0; ending = 0; result = null;
       const L = LEVELS[n];
       tip = L.tip && !(store.get<number[]>('stars', [])[n] > 0) ? L.tip.until : '';
-      host.hint(tip ? L.tip!.text : null);
+      first = n === 0 && !!tip;
+      host.hint(first ? (matchMedia('(pointer: coarse)').matches ? 'Swipe anywhere to turn' : 'Arrow keys to turn') : tip ? L.tip!.text : null);
       host.say(n % 10 === 0 ? DISTRICTS[L.district] : `${n + 1}. ${L.name}`);
       panel.draw(round, L.par);
       tune.start(L.district);
@@ -78,10 +82,10 @@ void launch({
     panel.button.hidden = reached === 0;
 
     // ── hands ──
-    input.onDirection = d => { turns.push(({ right: 0, down: 1, left: 2, up: 3 } as const)[d]); };
+    input.onDirection = d => { ask(({ right: 0, down: 1, left: 2, up: 3 } as const)[d]); };
     input.onAction = on => { if (on) act = true; };
     input.onDown = t => { finger = true; swipe.down(t.x, t.y, performance.now()); };
-    input.onMove = t => { const d = swipe.move(t.x, t.y, performance.now()); if (d !== null) turns.push(d); };
+    input.onMove = t => { const d = swipe.move(t.x, t.y, performance.now()); if (d !== null) ask(d); };
     input.onUp = (_t, cancelled) => { finger = input.touches.size > 0; if (!cancelled && swipe.up(performance.now())) act = true; };
 
     const words = document.querySelector('.words');
@@ -90,6 +94,7 @@ void launch({
     const say = (text: string, tone: 'good' | 'bad' | 'plain' = 'good') => { if (sayRest > 0) return; sayRest = .5; words?.replaceChildren(); host.say(text, tone); };
     const happen = (e: Happening) => {
       picture.happen(e);
+      if (first && e.type === 'turn') { first = false; host.hint(LEVELS[0].tip!.text); }
       if (tip && (tip === e.type || tip === 'hiss' && e.type === 'saved')) { tip = ''; host.hint(null); }
       switch (e.type) {
         case 'fish': sound.play('fish', { volume: .5, rate: pop(e.n) }); break;
@@ -152,7 +157,7 @@ void launch({
         wantNext = n;
       }
       panel.button.hidden = reached === 0;
-      sound.stop('purr'); tune.stop();
+      sound.stop('purr'); tune.stop(); edge.style.opacity = '0'; fear = 0;
       host.over(result);
     };
     /** One rule step, with everything that follows from it. */
@@ -167,11 +172,12 @@ void launch({
     };
     const purring = () => { if (round.chain >= 3 && !round.over) sound.play('purr', { loop: true, volume: .5, rate: 1 + Math.min(10, round.chain) * .035 }); else sound.stop('purr'); };
 
+    const edge = document.createElement('div'); edge.className = 'gust'; document.querySelector('.ui')!.prepend(edge); let fear = 0;
     let robot: Player | null = null, coach: Player | null = null;
     const wishes: string[] = [];
     const game: Game & { test: unknown } = {
       // For the test scripts only: jump to an alley, or let a bot hold the reins.
-      test: { go: start, robot: (hands = 'good') => { robot = new Player(round, HANDS[hands], random(9)); }, coach: () => { coach = new Player(round, HANDS.good, random(4)); wishes.length = 0; }, wishes: () => wishes.splice(0), round: () => round, purr: () => { round.purr = 1; } },
+      test: { go: start, robot: (hands = 'good') => { robot = new Player(round, HANDS[hands], random(9)); }, coach: () => { coach = new Player(round, HANDS.good, random(4)); wishes.length = 0; }, wishes: () => wishes.splice(0), heard: () => heard.splice(0), round: () => round, purr: () => { round.purr = 1; } },
       stage,
       begin: () => { start(wantNext ?? level); wantNext = null; },
       next: () => { start(wantNext ?? level); wantNext = null; picture.settle(); },
@@ -187,6 +193,8 @@ void launch({
         panel.draw(round, LEVELS[level].par);
         const near = Math.min(9, ...round.dogs.filter(d => FANG.has(d.state)).map(d => Math.hypot(round.px(d) - round.px(round.cat), round.py(d) - round.py(round.cat))));
         tune.step(near, round.hiss > 0);
+        const dread = host.reduced || round.over || near > 2.6 ? 0 : Math.round((2.6 - near) * 4) / 8;
+        if (dread !== fear) { fear = dread; edge.style.opacity = String(Math.min(.8, dread)); }
       },
       frame: (blend, delta, playing) => {
         seconds += delta; sayRest -= delta;

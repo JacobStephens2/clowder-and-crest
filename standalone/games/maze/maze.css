@@ -30,7 +30,7 @@ body[data-state=play] .alleys,body[data-state=gap] .alleys,.alleys[hidden]{displ
 body[data-state=title] .alleys{bottom:auto;left:auto;top:max(12px,env(safe-area-inset-top));right:max(12px,env(safe-area-inset-right))}
 @media(orientation:landscape){.hint{bottom:auto;top:max(54px,8vh)}}
 @media(max-height:460px){.hint{font-size:15px;padding:4px 14px;top:42px}}
-.gust{position:absolute;inset:0;pointer-events:none;opacity:0;box-shadow:inset 0 0 90px 30px #d8203c}
+.gust{position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .2s;box-shadow:inset 0 0 90px 30px #d8203c}
 .title h1{max-width:9ch}.title{display:flex;flex-direction:column;align-items:center}.title .main{margin-top:auto;font-size:30px;min-width:170px;min-height:66px}.title>p{margin-bottom:0;max-width:none}
 @media(max-width:380px){.right{display:none}.left{gap:7px}}
 @media(max-height:460px){.purr{height:22px}.bar{padding:5px 10px}.words{top:16%}.title h1{max-width:none}}

@@ -54,7 +54,7 @@ export class Player {
       for (let i = 0; i < size; i++) if (w[i] >= 0) danger[i] = Math.min(danger[i], w[i] / pace);
       if ((d.state === 'wind' || d.state === 'charge') && h.care > .05) { danger[d.tile] = 0; d.plan.forEach((p, k) => { danger[p] = Math.min(danger[p], (d.state === 'wind' ? .4 : 0) + k / 8.6); }); }
     }
-    const open = (i: number) => g.type(i) !== 0 && !g.shut(i);
+    const open = (i: number) => g.type(i) !== 0;
     const at = c.t > .5 || !open(c.tile) ? g.next(c.tile, c.dir) : c.tile;
     const aim = new Set<number>(prey);
     if (h.greedy || !prey.length) for (const f of g.fish) if (!f.taken) aim.add(f.tile);
