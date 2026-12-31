@@ -1,0 +1,25 @@
+/* The little card that says what the cat has found. It never takes a tap. */
+.place-line {
+  position: fixed;
+  left: 50%;
+  top: calc(max(4.74vh, 40px) + 10px);
+  z-index: 60;
+  box-sizing: border-box;
+  width: min(94vw, calc(var(--field) * 1.06), 460px);
+  padding: 11px 16px 13px;
+  transform: translate(-50%, -8px);
+  opacity: 0;
+  transition: opacity .28s ease, transform .28s ease;
+  pointer-events: none;
+  background: linear-gradient(#2b1d1df2, #1d1418f2);
+  border: 1px solid #8f6a42;
+  border-radius: 4px;
+  box-shadow: 0 0 0 3px #1a1115d9, 0 8px 26px #0a0610a6;
+  color: #f7e6c4;
+  font: 15px/1.42 Georgia, serif;
+  text-align: center;
+  text-wrap: pretty;
+}
+.place-line.open { opacity: 1; transform: translate(-50%, 0); }
+.place-line b { display: block; margin-bottom: 3px; color: #ffcf7d; font-size: 17px; font-weight: normal; letter-spacing: .03em; }
+@media (prefers-reduced-motion: reduce) { .place-line { transition: none; transform: translate(-50%, 0); } }
