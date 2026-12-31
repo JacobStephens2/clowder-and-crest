@@ -23,7 +23,7 @@ const save = () => page.evaluate(() => JSON.parse(localStorage.getItem('clowder_
 const shot = name => page.screenshot({ path: 'test/screenshots/guild/' + name + '.png' });
 const sleep = ms => page.waitForTimeout(ms);
 async function canvas(x, y) {
-  const box = await page.locator('canvas').boundingBox();
+  const box = await page.locator('#game-container canvas').boundingBox();
   await page.mouse.click(box.x + x * box.width / 390, box.y + y * box.height / 844);
 }
 async function title() {

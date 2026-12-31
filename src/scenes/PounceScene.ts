@@ -6,7 +6,7 @@ import { getJob } from '../systems/JobBoard';
 import { playSfx } from '../systems/SfxManager';
 import { haptic } from '../systems/NativeFeatures';
 import { showMinigameTutorial } from '../ui/sceneHelpers';
-import { mountStage } from '../world3d/mount';
+import { mountStage, plate } from '../world3d/mount';
 import { storyMood } from '../world3d/storyMood';
 import { driveStage } from '../world3d/props/sideview';
 import { pounceStage, type PounceBlock } from '../world3d/stages/pounce';
@@ -265,6 +265,7 @@ export class PounceScene extends Phaser.Scene {
 
     // Job name
     const job = getJob(this.jobId);
+    if (stage) plate(this, GAME_WIDTH / 2, 52, 374, 72);
     this.add.text(GAME_WIDTH / 2, 30, `${job?.name ?? 'Pounce'} (${this.difficulty})`, {
       fontFamily: 'Georgia, serif', fontSize: '16px', color: '#c4956a',
     }).setOrigin(0.5);
@@ -275,7 +276,7 @@ export class PounceScene extends Phaser.Scene {
     });
     // Ability + structure name on the right side of the HUD so the player
     // always knows which power they have and which board they're playing
-    this.abilityHintText = this.add.text(GAME_WIDTH - 20, 55, `${this.currentStructure.name} · ${ability.name}`, {
+    this.abilityHintText = this.add.text(GAME_WIDTH - 20, 68, `${this.currentStructure.name} · ${ability.name}`, {
       fontFamily: 'Georgia, serif', fontSize: '11px', color: '#dda055',
     }).setOrigin(1, 0);
 

@@ -6,7 +6,7 @@ import { getJob } from '../systems/JobBoard';
 import { playSfx } from '../systems/SfxManager';
 import { haptic } from '../systems/NativeFeatures';
 import { showMinigameTutorial, attachStandardCleanup } from '../ui/sceneHelpers';
-import { mountStage } from '../world3d/mount';
+import { mountStage, plate } from '../world3d/mount';
 import { storyMood } from '../world3d/storyMood';
 import { driveStage } from '../world3d/props/sideview';
 import { roofScoutStage, type Ledge } from '../world3d/stages/roofscout';
@@ -546,7 +546,7 @@ export class RoofScoutScene extends Phaser.Scene {
       bgGfx.setVisible(false);
       for (const p of this.platforms.getChildren()) (p as Phaser.GameObjects.TileSprite).setVisible(false);
       for (const f of this.fishGroup.getChildren()) this.addHalo(f, 0xffd870, 0xffe9b0);
-      this.add.rectangle(pinX(GAME_WIDTH / 2), pinY(40), GAME_WIDTH, 56, 0x140d16, 0.6).setScrollFactor(0).setDepth(99);
+      plate(this, pinX(GAME_WIDTH / 2), pinY(42), 382, 62).setScrollFactor(0).setDepth(99);
       this.watchpointText?.setStroke('#140d16', 3).setColor('#ffe08a');
     }
 

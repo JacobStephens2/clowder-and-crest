@@ -62,7 +62,6 @@ export class Town {
     this.view = { kind: 'free', fov: 22, position: new THREE.Vector3(0, 20, 50), target: new THREE.Vector3() };
     this.stage = {
       group, view: this.view, mood: {}, flames: [this.lantern], keep: true,
-      moon: { x: .62, y: .9 },
       shadow: { center: new THREE.Vector3(1, 2, -5), size: 36 },
       update: (seconds, delta) => this.update(seconds, delta),
     };
@@ -114,6 +113,8 @@ export class Town {
   setMood(mood: Partial<Mood>): void {
     this.lamp = lightFor({ ...DEFAULT_MOOD, ...mood }).lamp;
     this.stage.mood = mood;
+    // In the strip of sky the quay shows: under the bar, over the hills, clear of the panels.
+    this.stage.moon = window.innerWidth < window.innerHeight ? { x: .6, y: .912 } : { x: .47, y: .845 };
     if (world3d.active === this.stage) world3d.setMood(mood);
   }
 
@@ -162,7 +163,7 @@ export class Town {
     const far = (narrow ? 45 : 42) + quay * (narrow ? 7 : 12) + climb * 4 + open * 34;
     const half = Math.tan(view.fov * Math.PI / 360) * far;
     // Slide the aim so that the cat sits at `frame` instead of the middle.
-    const down = (this.frame.y + quay * .15 + climb * .06 - .5) * 2 * half;
+    const down = (this.frame.y + quay * (narrow ? .15 : .23) + climb * .06 - .5) * 2 * half;
     const aside = (.5 - this.frame.x) * 2 * half * window.innerWidth / window.innerHeight;
     const sin = Math.sin(pitch);
     const cos = Math.cos(pitch);

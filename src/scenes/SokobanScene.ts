@@ -7,7 +7,7 @@ import { playSfx } from '../systems/SfxManager';
 import { haptic } from '../systems/NativeFeatures';
 import { showMinigameTutorial, showSceneOutcomeBanner } from '../ui/sceneHelpers';
 import type { Stage } from '../world3d/engine';
-import { mountStage } from '../world3d/mount';
+import { mountStage, plate } from '../world3d/mount';
 import { sokobanStage } from '../world3d/stages/sokoban';
 import { storyMood } from '../world3d/storyMood';
 
@@ -869,6 +869,7 @@ export class SokobanScene extends Phaser.Scene {
     this.createPlayerSprite();
 
     // Job name
+    if (this.stage) plate(this, GAME_WIDTH / 2, 55, 340, 72);
     const job = getJob(this.jobId);
     if (job) {
       this.add.text(GAME_WIDTH / 2, 30, `${job.name} (${this.difficulty})`, {
@@ -974,8 +975,8 @@ export class SokobanScene extends Phaser.Scene {
       }
     });
 
-    // Virtual d-pad for mobile (below the grid)
-    const dpadY = OFFSET_Y + GRID_PX + 100;
+    // Virtual d-pad for mobile, clear of the Quit and Restart buttons above it
+    const dpadY = OFFSET_Y + GRID_PX + 148;
     const dpadX = GAME_WIDTH / 2;
     const dpadSize = 44;
     const dpadGap = 4;

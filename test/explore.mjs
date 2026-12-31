@@ -82,8 +82,8 @@ async function loadTestSave(page) {
 }
 
 async function navTab(page, label) {
-  // The bottom nav buttons contain emoji + label; use a text locator
-  const btn = await page.$(`button:has-text("${label}"), .bottom-nav button:has-text("${label}")`);
+  // Only the bar's own buttons: the town has hidden ones with the same words.
+  const btn = await page.$(`#bottom-bar button:has-text("${label}")`);
   if (!btn) return false;
   await btn.click();
   await wait(1200);
@@ -97,7 +97,7 @@ async function openMenuPanel(page) {
 
 async function closeOverlay(page) {
   // Try common close patterns
-  const close = await page.$('.panel-close, button:has-text("×"), button:has-text("Close")');
+  const close = await page.$(':is(.panel-close, button:has-text("×"), button:has-text("Close")):visible');
   if (close) {
     await close.click();
     await wait(400);

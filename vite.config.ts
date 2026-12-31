@@ -17,22 +17,15 @@ export default defineConfig({
     outDir: 'dist',
     assetsDir: 'assets',
     sourcemap: false,
-    // Split Phaser into its own chunk so the engine can be cached separately
-    // from game code. Game updates don't invalidate the cached Phaser chunk.
-    // Function form required because this project uses rolldown, not rollup.
+    // The two engines get chunks of their own: a game update then never makes
+    // a player download Phaser or three.js again.
     rollupOptions: {
       output: {
-        manualChunks: (id: string) => {
-          if (id.includes('node_modules/phaser')) return 'phaser';
-          if (id.includes('node_modules/three')) return 'three';
-          if (id.includes('/src/world3d/')) return 'world3d';
-          if (id.includes('/src/scenes/BrawlScene.ts') || id.includes('/src/scenes/ChaseScene.ts') || id.includes('/src/scenes/StealthScene.ts') || id.includes('/src/scenes/PounceScene.ts')) return 'scenes-action';
-          if (id.includes('/src/scenes/SokobanScene.ts') || id.includes('/src/scenes/PuzzleScene.ts') || id.includes('/src/scenes/NonogramScene.ts') || id.includes('/src/scenes/RitualScene.ts') || id.includes('/src/scenes/ScentTrailScene.ts') || id.includes('/src/scenes/HeistScene.ts')) return 'scenes-puzzle';
-          if (id.includes('/src/scenes/FishingScene.ts') || id.includes('/src/scenes/HuntScene.ts') || id.includes('/src/scenes/PatrolScene.ts') || id.includes('/src/scenes/CourierRunScene.ts')) return 'scenes-jobs';
-          if (id.includes('/src/scenes/GuildhallScene.ts') || id.includes('/src/scenes/TownMapScene.ts') || id.includes('/src/scenes/RoomScene.ts') || id.includes('/src/scenes/TitleScene.ts') || id.includes('/src/scenes/BootScene.ts') || id.includes('/src/scenes/DungeonRunScene.ts')) return 'scenes-world';
-          if (id.includes('/src/ui/')) return 'ui';
-          if (id.includes('/src/systems/')) return 'systems';
-          return undefined;
+        codeSplitting: {
+          groups: [
+            { name: 'phaser', test: /node_modules[\\/]phaser/ },
+            { name: 'three', test: /node_modules[\\/]three/ },
+          ],
         },
       },
     },

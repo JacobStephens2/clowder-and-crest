@@ -38,6 +38,9 @@ html, body {
   display: block;
   width: 100% !important;
   height: 100% !important;
+  /* Sprites are already enlarged crisply inside the canvas. Fitting it to the
+     window must blend, or thin letters lose strokes on ordinary monitors. */
+  image-rendering: auto !important;
 }
 
 #overlay-layer {
@@ -1256,6 +1259,7 @@ body:has(.result-overlay, .conversation-overlay, .assign-overlay:not(.job-picker
 .offer-name { font-size: 16px; }
 .offer-arrow { grid-column: 3; grid-row: 1 / 3; font-size: 24px; color: var(--gilt); }
 .offer-place { color: var(--muted); font-size: 12px; text-transform: capitalize; }
+.square-jobs { display: block; width: 100%; padding: 13px 4px; font: 16px Georgia, serif; text-align: center; color: #ffedc3; background: none; border: 0; cursor: pointer; }
 .offer-place em { color: #ffa58c; }
 .offer-games, .offer-pay { grid-column: 1 / -1; font-size: 13px; line-height: 1.4; }
 .offer-games { margin-top: 6px; color: #e7d7c3; }
@@ -1474,4 +1478,15 @@ body.on-job #status-bar { display: none !important; }
 #world3d { position: fixed; inset: 0 auto auto 0; z-index: 0; display: none; image-rendering: pixelated; pointer-events: none; }
 body.world3d #world3d { display: block; }
 body.world3d::before { display: none; }
+/* The result and the talks dim the whole window: as a phone-wide column they cut
+   a black strip out of the 3D world. A shadow takes no clicks. */
+body.world3d .job-result { box-shadow: 0 0 0 100vmax #191414f7; }
+body.world3d .conversation-overlay { box-shadow: 0 0 0 100vmax #141210fa; }
+body.world3d #game-wrapper:has(.job-result, .conversation-overlay) { overflow: visible; }
+/* On a phone Chrome took a strip under the top bar for covered and left the game
+   out of it, losing a room's name and its Back button. A layer of its own for the
+   bars cures that. Not wider: it would re-anchor the panels fixed to the window. */
+@media (max-width: 480px) {
+  body.world3d:not(.in-town):not(.title-view) #overlay-layer { will-change: transform; }
+}
 body.world3d #game-wrapper { background: transparent; box-shadow: none; }

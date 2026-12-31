@@ -4,6 +4,8 @@ import { Kit, PALETTE } from '../kit';
 
 /** Where the cat stands on the title screen, in game pixels. */
 const LEDGE = { x: 195, y: 421 };
+/** Height of the water: just under the quay, so it shows along the foot of the window. */
+const RIVER = -1.2;
 
 /**
  * The town across the river at dusk, in the rain that starts the story. The
@@ -14,7 +16,7 @@ const LEDGE = { x: 195, y: 421 };
 export function titleStage(): Stage {
   const kit = new Kit(17, 'autumn');
   // River in front, quay wall, then streets climbing to the cathedral.
-  kit.add('water', new THREE.PlaneGeometry(190, 34, 1, 1), '#ffffff', Kit.m(0, -1.7, 21, -Math.PI / 2));
+  kit.add('water', new THREE.PlaneGeometry(190, 34, 1, 1), '#ffffff', Kit.m(0, RIVER, 21, -Math.PI / 2));
   kit.floor('cobble', '#8d8094', 150, 11, 0, 0, -1);
   kit.box('stone', '#8a7f90', 150, 3, 1, 0, -2.4, 4.4);
   for (let x = -72; x <= 72; x += 7.2) {
@@ -45,12 +47,12 @@ export function titleStage(): Stage {
   const beam = signBeam();
   group.add(beam);
 
-  const view: FreeView = { kind: 'free', fov: 33, position: new THREE.Vector3(0, 9, 47), target: new THREE.Vector3(0, 12, 0) };
+  const view: FreeView = { kind: 'free', fov: 36, position: new THREE.Vector3(0, 9, 47), target: new THREE.Vector3(0, 12, 0) };
   const spot = new THREE.Vector2();
   const update = (t: number) => {
     const drift = Math.sin(t * .045) * 7;
     view.position.set(drift + 2, 9 + Math.sin(t * .06) * .5, 47);
-    view.target.set(drift * .55 + 1, 10.9, 0);
+    view.target.set(drift * .55 + 1, 9.6, 0);
     // Hold the beam at the same place in the window, twelve units off.
     const at = world3d.toWindow(LEDGE.x, LEDGE.y);
     const next = world3d.toWindow(LEDGE.x + 100, LEDGE.y);
@@ -118,7 +120,7 @@ function cathedral(kit: Kit, x: number, z: number, y: number): void {
   });
 }
 function boat(kit: Kit, x: number, z: number): void {
-  kit.put(x, -1.7, z, kit.range(-.2, .2), () => {
+  kit.put(x, RIVER, z, kit.range(-.2, .2), () => {
     kit.box('plank', '#7a4c3c', 4.6, .6, 1.5); kit.box('plank', '#94604a', 5.2, .16, 1.7, 0, .56, 0);
     kit.box('flat', PALETTE.timber, .16, 4.6, .16, 0, .4, 0); kit.box('flat', '#a8505a', 2.2, .3, .3, 0, 4, 0, 0, 0, .1);
     kit.box('window', new THREE.Color(.2, .9, 0), .3, .36, .3, 2.1, .9, 0); kit.light(2.1, 1.2, .4, .9, 5);

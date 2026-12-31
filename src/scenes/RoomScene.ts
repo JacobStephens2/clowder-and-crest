@@ -738,7 +738,7 @@ export class RoomScene extends Phaser.Scene {
 
     const nameTag = this.add.text(x, y + 18, `${cat.name} (you)`, {
       fontFamily: 'Georgia, serif',
-      fontSize: '8px',
+      fontSize: '10px', resolution: DPR,
       color: '#dda055',
     }).setOrigin(0.5);
 
@@ -941,7 +941,7 @@ export class RoomScene extends Phaser.Scene {
 
     const nameTag = this.add.text(x, y + 18, cat.name, {
       fontFamily: 'Georgia, serif',
-      fontSize: '8px',
+      fontSize: '10px', resolution: DPR,
       color: '#c4956a',
     }).setOrigin(0.5);
 

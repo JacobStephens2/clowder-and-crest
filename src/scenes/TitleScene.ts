@@ -195,8 +195,9 @@ export class TitleScene extends Phaser.Scene {
     const titleDir = dirs[Math.floor(Math.random() * dirs.length)];
     const titleKey = `${titleBreed}_idle_${titleDir}`;
     const catKey = this.textures.exists(titleKey) ? titleKey : 'wildcat_idle_south';
-    const catSprite = this.add.sprite(cx, 366, catKey);
-    catSprite.setScale(3.15);
+    // Small enough that a raised tail stays below the line of text above it.
+    const catSprite = this.add.sprite(cx, 373, catKey);
+    catSprite.setScale(2.7);
     catSprite.texture.setFilter(Phaser.Textures.FilterMode.NEAREST);
 
     // Gentle idle bob

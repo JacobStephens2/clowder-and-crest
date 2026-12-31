@@ -6,7 +6,7 @@ import { getJob } from '../systems/JobBoard';
 import { playSfx } from '../systems/SfxManager';
 import { haptic } from '../systems/NativeFeatures';
 import { attachStandardCleanup, showMinigameTutorial } from '../ui/sceneHelpers';
-import { mountStage } from '../world3d/mount';
+import { mountStage, plate } from '../world3d/mount';
 import { storyMood } from '../world3d/storyMood';
 import { ROD_TIP, fishingStage } from '../world3d/stages/fishing';
 
@@ -301,8 +301,8 @@ export class FishingScene extends Phaser.Scene {
       state: () => this, mood: save ? storyMood(save, 'Dusk') : {},
     }));
     if (this.miniature) {
-      this.add.rectangle(GAME_WIDTH / 2, 49, 290, 66, 0x1a1218, 0.8).setStrokeStyle(1, 0x9c7046);
-      this.add.rectangle(GAME_WIDTH / 2, BAR_Y + BAR_HEIGHT + 30, 250, 28, 0x1a1218, 0.8).setStrokeStyle(1, 0x9c7046);
+      plate(this, GAME_WIDTH / 2, 49, 340, 66);
+      plate(this, GAME_WIDTH / 2, BAR_Y + BAR_HEIGHT + 30, 250, 28);
     }
 
     const waterTop = 180;

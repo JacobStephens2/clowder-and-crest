@@ -22,7 +22,6 @@ const STATIC_CACHE = `clowder-static-${CACHE_VERSION}`;
 // names and we don't know the exact filenames at SW author time. The
 // runtime fetch handler will populate the cache as the player plays.
 const ESSENTIAL_PRECACHE = [
-  '/',
   '/index.html',
   '/manifest.json',
   '/favicon.png',
@@ -69,11 +68,15 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(req)
         .then((resp) => {
-          const clone = resp.clone();
-          caches.open(RUNTIME_CACHE).then((cache) => cache.put(req, clone)).catch(() => {});
+          // Every address serves the same page, so keep one copy and always
+          // the newest: it must match the scripts this visit is caching.
+          if (resp.ok) {
+            const clone = resp.clone();
+            event.waitUntil(caches.open(STATIC_CACHE).then((cache) => cache.put('/index.html', clone)).catch(() => {}));
+          }
           return resp;
         })
-        .catch(() => caches.match(req).then((cached) => cached || caches.match('/index.html'))),
+        .catch(() => caches.open(STATIC_CACHE).then((cache) => cache.match('/index.html'))),
     );
     return;
   }
