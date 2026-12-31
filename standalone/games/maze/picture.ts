@@ -342,23 +342,23 @@ export class Picture {
     const vw = innerWidth, vh = innerHeight;
     const tan = Math.tan(this.view.fov * Math.PI / 360);
     const steep = .98;
-    const usable = Math.max(120, vh - this.safeTop - 10);
-    // How far back until every square is on the glass, near row included.
-    const high = (H + .9) * Math.sin(steep) + .5;
-    const across = W + .7;
-    let back = Math.max(high / (2 * tan) * vh / usable, across / (2 * tan * vw / vh) + H / 2 * Math.cos(steep));
-    const px = Math.min(74, Math.max(34, Math.min(vw, vh) * .092));
+    // How far back, and looking where, until the first and last street are both on the glass, clear of the counters.
+    const below = Math.sin(steep) / (tan * (1 - 16 / vh)) + Math.cos(steep);
+    const above = Math.sin(steep) / (tan * (1 - 2 * (this.safeTop + 4) / vh)) - Math.cos(steep);
+    const deep = H + 1.15;
+    const middle = H / 2 + .5 - deep * above / (below + above);
+    let back = Math.max(deep * above * below / (below + above), (W + .5) / (2 * tan * vw / vh) + H / 2 * Math.cos(steep));
+    const px = Math.min(64, Math.max(30, Math.min(vw, vh) * .075));
     const limit = vh / (2 * tan * px);
     const seen = Math.min(1, limit / back);
     back = Math.min(back, limit);
     const lean = 1 - seen;
-    const move = this.calm ? lean : Math.max(lean, .05);
-    const up = this.safeTop / vh * 2 * tan * back / Math.sin(steep) / 2;
+    const move = this.calm ? lean : Math.max(lean, .03);
     this.down = playing || this.down > .99 ? Math.min(1, this.down + delta * 1.7) : this.down;
     const q = this.down * this.down * (3 - 2 * this.down);
     // On the title the cat runs beside the words, not behind them.
     const wide = vw > vh;
-    const goalX = ease(wide ? cx + 3.6 : cx, cx * move, q), goalZ = ease(wide ? cz - .6 : cz + .2, cz * move - up, q);
+    const goalX = ease(wide ? cx + 3.6 : cx, cx * move, q), goalZ = ease(wide ? cz - .6 : cz + .2, cz * move + middle, q);
     const quick = Math.min(1, delta * (q < .1 ? 2.2 : 5));
     if (this.look.lengthSq() === 0) this.look.set(goalX, 0, goalZ);
     this.look.x = ease(this.look.x, goalX, quick); this.look.z = ease(this.look.z, goalZ, quick);
