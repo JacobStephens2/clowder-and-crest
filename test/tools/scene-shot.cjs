@@ -27,6 +27,8 @@ const installed = '/opt/pw-browsers/chromium';
       const g = window.__clowderGame;
       for (const s of g.scene.getScenes(true)) g.scene.stop(s.scene.key);
       document.body.classList.remove('title-view', 'in-town', 'in-square', 'at-home');
+      // A real job hides the guild's bars; see `body.on-job` in overlay.css.
+      document.body.classList.toggle('on-job', !!d.jobId);
       g.scene.start(key, d);
     }, [scene, JSON.parse(data)]);
     await page.waitForTimeout(700);
