@@ -93,6 +93,9 @@ async function loadCustomSave(page) {
     { catA: 'russian_blue', catB: 'tuxedo', points: 10, conversationsViewed: [] },
   ];
 
+  // Away for a day or more, the Guild Report covers the End Day button.
+  save.lastPlayedTimestamp = Date.now();
+
   // Reset reputation to 0 so the rep daily bond bonus doesn't perturb our math
   save.reputationScore = 0;
 
@@ -209,9 +212,7 @@ async function main() {
     // should catch it mid-fade; 800ms should be fully visible.
     await wait(100);
     const overlayCheckEarly = await page.evaluate(() => {
-      const overlays = Array.from(document.body.children).filter((el) =>
-        el instanceof HTMLElement && el.style.cssText.includes('z-index:9999')
-      );
+      const overlays = [...document.querySelectorAll('.day-transition-overlay')];
       return {
         count: overlays.length,
         texts: overlays.map((o) => o.textContent?.slice(0, 200)),
@@ -228,14 +229,7 @@ async function main() {
 
     // 6. Read the overlay HTML to verify the hooks are present
     const overlayText = await page.evaluate(() => {
-      // Look for any descendant of body containing "Day " in an element with
-      // z-index styling — matches showDayTransition's overlay regardless of
-      // whitespace in the style string.
-      const candidates = Array.from(document.body.children).filter((el) =>
-        el instanceof HTMLElement && el.style.zIndex === '9999'
-      );
-      const dayOverlay = candidates.find((o) => o.textContent?.includes('Day '));
-      return dayOverlay?.textContent ?? null;
+      return document.querySelector('.day-transition-overlay')?.textContent ?? null;
     });
     console.log('\n=== Day transition overlay text ===');
     if (overlayText) {
@@ -246,20 +240,19 @@ async function main() {
 
     // 7. Verify specific hooks are present
     console.log('\n=== Verifying day-end hooks ===');
+    const stillUnhappy = await page.evaluate(() =>
+      JSON.parse(localStorage.getItem('clowder_save_slot_1')).cats.some((c) => c.mood === 'unhappy' && c.id !== 'player_wildcat'));
     const hooks = {
       'bond conversation ready': overlayText?.includes('talk about'),
       'near rank-up': overlayText?.includes('nearly at the next bond rank'),
-      'unhappy cat': overlayText?.includes('feeling down'),
-      'tomorrow job teaser': overlayText?.includes('appears on the job board'),
+      'unhappy cat (only while one is still unhappy)': overlayText?.includes('feeling down') === stillUnhappy,
+      'today\'s commission': overlayText?.includes('Today’s seal'),
       'day header': overlayText?.includes('Day '),
     };
     for (const [hook, present] of Object.entries(hooks)) {
       console.log(`  ${present ? '✓' : '✗'} ${hook}`);
     }
-    // Note: "unhappy cat" hook may not fire because the bonded rank-up
-    // reward set Thorne's mood to 'happy' before the teaser loop ran.
-    // That's correct behavior — only show attention hooks for cats still
-    // in trouble after end-of-day mood recovery.
+    // Thorne starts unhappy, but a fed cat recovers overnight, so the hook must stay quiet for him.
 
     // 8. Tap to dismiss the overlay
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
