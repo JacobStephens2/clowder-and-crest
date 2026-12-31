@@ -38,6 +38,9 @@ html, body {
   display: block;
   width: 100% !important;
   height: 100% !important;
+  /* Sprites are already enlarged crisply inside the canvas. Fitting it to the
+     window must blend, or thin letters lose strokes on ordinary monitors. */
+  image-rendering: auto !important;
 }
 
 #overlay-layer {

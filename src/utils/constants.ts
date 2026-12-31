@@ -1,4 +1,6 @@
-export const DPR = Math.min(window.devicePixelRatio || 1, 3);
+/** Never below 2: on an ordinary monitor the page scales the canvas, and at one
+ *  pixel per game unit that breaks up the lettering. */
+export const DPR = Math.min(Math.max(window.devicePixelRatio || 1, 2), 3);
 export const GAME_WIDTH = 390;
 export const GAME_HEIGHT = 844;
 export const GRID_SIZE = 6;
