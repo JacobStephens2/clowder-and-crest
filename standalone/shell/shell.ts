@@ -19,6 +19,8 @@ export interface Host {
   hint(text: string | null): void;
   /** The round is over. Shows the card; one tap goes on. */
   over(result: Result): void;
+  /** Leave the title or a card and play what `next` (or `begin`) sets up, as after a choice in the game's own menu. */
+  go(): void;
   /** Pixels lost to the HUD and the phone's own bars. */
   safe(): { top: number; right: number; bottom: number; left: number };
 }
@@ -33,6 +35,8 @@ export interface Game {
   /** The first tap has just started play. */
   begin?(): void;
   resize?(width: number, height: number): void;
+  /** Small extra buttons under the main one, on the title and on every card. Return none to a new player. */
+  tray?(): { label: string; act: () => void }[];
 }
 export interface Definition {
   id: string;
@@ -106,6 +110,7 @@ export async function launch(def: Definition): Promise<void> {
       const n = (k: string) => parseFloat(s.getPropertyValue(k)) || 0;
       return { top: bar.offsetTop + bar.offsetHeight, right: n('padding-right'), bottom: n('padding-bottom'), left: n('padding-left') };
     },
+    go: () => { if (state === 'title') begin(); else if (state !== 'play' && state !== 'gap') void go(); },
     over: result => {
       if (state !== 'play') return;
       set('over');
@@ -115,6 +120,12 @@ export async function launch(def: Definition): Promise<void> {
     },
   };
 
+  const tray = (parent: HTMLElement) => {
+    const extra = game.tray?.() ?? [];
+    if (!extra.length) return;
+    const row = make('div', 'tray', '', parent);
+    for (const { label, act } of extra) make('button', 'small', label, row).addEventListener('click', e => { e.stopPropagation(); sound.unlock(); act(); });
+  };
   /** Everything on the card is built from text, never from markup. */
   const show = (title: string, lines: string[], button: string, act: () => void, stars?: number, extra = false) => {
     card.replaceChildren();
@@ -131,6 +142,7 @@ export async function launch(def: Definition): Promise<void> {
       const a = make('a', 'more', def.more.label, card);
       a.href = def.more.url; a.target = '_blank'; a.rel = 'noopener';
     }
+    tray(card);
     card.hidden = false;
     b.focus({ preventScroll: true });
   };
@@ -159,6 +171,7 @@ export async function launch(def: Definition): Promise<void> {
   make('h1', '', def.title, title);
   make('p', '', def.tagline, title);
   const play = make('button', 'main', 'Play', title);
+  tray(title);
   make('p', 'how', matchMedia('(pointer: coarse)').matches ? def.how.touch : def.how.keys, title);
   let begun = false;
   const begin = () => {
