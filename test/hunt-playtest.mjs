@@ -15,7 +15,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { devServerEnv, stubOutsideServices, waitForTitle } from './helpers/playtestPage.mjs';
+import { TUTORIAL_KEYS, devServerEnv, stubOutsideServices, waitForTitle } from './helpers/playtestPage.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -106,12 +106,11 @@ async function main() {
   try {
     // 1. Boot with test save and skip tutorials
     const save = fs.readFileSync(SAVE_PATH, 'utf-8');
-    await page.addInitScript((s) => {
+    await page.addInitScript(([s, keys]) => {
       localStorage.setItem('clowder_save_slot_1', s);
       localStorage.setItem('clowder_save', s);
-      localStorage.setItem('clowder_hunt_tutorial_v4', '1');
-      localStorage.setItem('clowder_tutorial_shown', '1');
-    }, save);
+      for (const k of keys) localStorage.setItem(k, '1');
+    }, [save, TUTORIAL_KEYS]);
     await page.goto(BASE, { waitUntil: 'domcontentloaded' });
     await waitForTitle(page);
     await wait(500);

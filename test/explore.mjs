@@ -13,7 +13,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { devServerEnv, stubOutsideServices, waitForTitle } from './helpers/playtestPage.mjs';
+import { TUTORIAL_KEYS, devServerEnv, stubOutsideServices, waitForTitle } from './helpers/playtestPage.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -72,31 +72,11 @@ async function loadTestSave(page) {
     tutorial_complete: true,
     clowder_intro_shown: true,
   };
-  await page.evaluate((saveJson) => {
+  await page.evaluate(([saveJson, keys]) => {
     localStorage.setItem('clowder_save_slot_1', saveJson);
     localStorage.setItem('clowder_and_crest_save', saveJson);
-    // Suppress tutorial overlays — each scene checks localStorage for its key
-    const tutorialKeys = [
-      'clowder_tutorial_shown',
-      'clowder_guildhall_tutorial',
-      'clowder_town_tutorial',
-      'clowder_puzzle_tutorial_v2',
-      'clowder_sokoban_tutorial_v2',
-      'clowder_chase_tutorial_v3',
-      'clowder_fishing_tutorial_v2',
-      'clowder_hunt_tutorial_v2',
-      'clowder_brawl_tutorial_v2',
-      'clowder_nonogram_tutorial_v2',
-      'clowder_stealth_tutorial_v2',
-      'clowder_pounce_tutorial_v2',
-      'clowder_patrol_tutorial_v2',
-      'clowder_ritual_tutorial_v2',
-      'clowder_scent_tutorial_v2',
-      'clowder_heist_tutorial_v2',
-      'clowder_courier_tutorial_v2',
-    ];
-    for (const k of tutorialKeys) localStorage.setItem(k, '1');
-  }, JSON.stringify(save));
+    for (const k of keys) localStorage.setItem(k, '1');
+  }, [JSON.stringify(save), TUTORIAL_KEYS]);
 }
 
 async function navTab(page, label) {

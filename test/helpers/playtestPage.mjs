@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+
 /**
  * Environment for the test dev server. Vite sends the browser's console back to
  * the terminal when it thinks an AI agent started it, and that sender throws
@@ -22,3 +24,13 @@ export async function stubOutsideServices(page) {
 export async function waitForTitle(page) {
   await page.waitForFunction(() => window.__clowderGame?.scene.isActive('TitleScene'), null, { timeout: 60_000 });
 }
+
+/**
+ * Every "how to play" card a scene can show, read from the scenes themselves.
+ * Cards are renamed whenever their rules change; a copied list goes stale, the
+ * card then pauses the scene, and the playtest finds nothing running.
+ */
+const SCENES = new URL('../../src/scenes/', import.meta.url);
+export const TUTORIAL_KEYS = ['clowder_tutorial_shown', ...new Set(
+  fs.readdirSync(SCENES).flatMap((file) => fs.readFileSync(new URL(file, SCENES), 'utf8').match(/clowder_[a-z_]+_tutorial_v\d+/g) ?? []),
+)];

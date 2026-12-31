@@ -23,7 +23,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { devServerEnv, stubOutsideServices, waitForTitle } from './helpers/playtestPage.mjs';
+import { TUTORIAL_KEYS, devServerEnv, stubOutsideServices, waitForTitle } from './helpers/playtestPage.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -97,16 +97,11 @@ async function loadCustomSave(page) {
   save.reputationScore = 0;
 
   // Push into localStorage so TitleScene loads it as slot 1
-  await page.evaluate((saveJson) => {
+  await page.evaluate(([saveJson, keys]) => {
     localStorage.setItem('clowder_save_slot_1', saveJson);
     localStorage.setItem('clowder_save', saveJson);
-    // Skip tutorials
-    const keys = [
-      'clowder_tutorial_shown', 'clowder_chase_tutorial_v2',
-      'clowder_guildhall_tutorial', 'clowder_town_tutorial',
-    ];
     for (const k of keys) localStorage.setItem(k, '1');
-  }, JSON.stringify(save));
+  }, [JSON.stringify(save), TUTORIAL_KEYS]);
 }
 
 async function main() {

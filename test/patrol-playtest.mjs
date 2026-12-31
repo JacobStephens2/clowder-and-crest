@@ -15,7 +15,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { devServerEnv, stubOutsideServices, waitForTitle } from './helpers/playtestPage.mjs';
+import { TUTORIAL_KEYS, devServerEnv, stubOutsideServices, waitForTitle } from './helpers/playtestPage.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -106,16 +106,11 @@ async function inspectPatrol(page) {
 async function loadTestSave(page) {
   const save = JSON.parse(fs.readFileSync(SAVE_PATH, 'utf-8'));
   save.flags = { ...save.flags, tutorial_complete: true, clowder_intro_shown: true };
-  await page.evaluate((s) => {
+  await page.evaluate(([s, keys]) => {
     localStorage.setItem('clowder_save_slot_1', s);
     localStorage.setItem('clowder_save', s);
-    const keys = [
-      'clowder_tutorial_shown',
-      'clowder_patrol_tutorial_v2',
-      'clowder_patrol_tutorial',
-    ];
     for (const k of keys) localStorage.setItem(k, '1');
-  }, JSON.stringify(save));
+  }, [JSON.stringify(save), TUTORIAL_KEYS]);
 }
 
 async function launchPatrol(page, difficulty) {
