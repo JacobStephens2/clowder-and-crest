@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { Board, world3d, type Stage } from '../engine';
 import { Kit, PALETTE } from '../kit';
 import type { Mood } from '../mood';
-import { CARGO_FOR, SinglePiece, catCart, loadedCart } from '../props/carts';
+import { CARGO_FOR, SinglePiece, catCart, dryPlank, loadedCart } from '../props/carts';
 
 export interface YardBlock { horizontal: boolean; length: number; target: boolean; colour: number }
 
@@ -126,6 +126,7 @@ export function puzzleStage(options: {
     });
     const cart = piece.finish();
     (cart.userData.glow as { texture: THREE.Texture }).texture.dispose();
+    for (const mesh of cart.children) (mesh as THREE.Mesh).material = dryPlank();
     cart.visible = false;
     group.add(cart);
     return cart;
@@ -133,7 +134,7 @@ export function puzzleStage(options: {
 
   return {
     group, view: board.view, flames: kit.flames,
-    mood: { ...options.mood, time: .44, lamps: 1.1, rain: 0, fog: 0 },
+    mood: { ...options.mood, time: .44, lamps: 1.1, rain: (options.mood?.rain ?? 0) * .5, fog: (options.mood?.fog ?? 0) * .3 },
     shadow: { center: new THREE.Vector3(), size: 15 },
     focus: { x: left - 12, y: top - 14, w: px + 60, h: px + 28, dim: .36 },
     update: seconds => {

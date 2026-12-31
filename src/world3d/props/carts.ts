@@ -1,6 +1,20 @@
 import type * as THREE from 'three';
 import { Kit, PALETTE, type Tint } from '../kit';
-import type { Surface } from '../materials';
+import { surfaces, type Surface } from '../materials';
+
+let dry: THREE.Material | null = null;
+/** Planks that snow never settles on. A white cart on a white yard is no
+ *  longer a readable puzzle piece, so the loads are kept covered. */
+export function dryPlank(): THREE.Material {
+  if (dry) return dry;
+  const plank = surfaces().plank;
+  dry = plank.clone();
+  dry.onBeforeCompile = (shader, renderer) => {
+    plank.onBeforeCompile(shader, renderer);
+    shader.uniforms.uSnow = { value: 0 };
+  };
+  return dry;
+}
 
 /** Welds every part into ONE surface, so a loaded cart that slides around on
  *  its own costs a single draw call instead of one per material. */
