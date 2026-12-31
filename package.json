@@ -35,8 +35,10 @@
     "three": "^0.180.0"
   },
   "devDependencies": {
+    "@types/matter-js": "^0.20.2",
     "@types/node": "^25.5.2",
     "@types/three": "^0.180.0",
+    "matter-js": "^0.20.0",
     "playwright": "^1.59.1",
     "tsx": "^4.21.0",
     "typescript": "^6.0.2",
