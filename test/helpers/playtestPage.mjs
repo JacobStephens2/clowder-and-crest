@@ -34,3 +34,14 @@ const SCENES = new URL('../../src/scenes/', import.meta.url);
 export const TUTORIAL_KEYS = ['clowder_tutorial_shown', ...new Set(
   fs.readdirSync(SCENES).flatMap((file) => fs.readFileSync(new URL(file, SCENES), 'utf8').match(/clowder_[a-z_]+_tutorial_v\d+/g) ?? []),
 )];
+
+/** Counts the checks a playtest prints as failed (✗), so that they fail the run. */
+export function countFailedChecks() {
+  let failed = 0;
+  const log = console.log;
+  console.log = (...parts) => {
+    if (parts.some((part) => typeof part === 'string' && part.includes('✗'))) failed++;
+    log(...parts);
+  };
+  return () => failed;
+}

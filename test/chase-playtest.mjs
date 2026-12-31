@@ -24,7 +24,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { TUTORIAL_KEYS, devServerEnv, stubOutsideServices, waitForTitle } from './helpers/playtestPage.mjs';
+import { TUTORIAL_KEYS, countFailedChecks, devServerEnv, stubOutsideServices, waitForTitle } from './helpers/playtestPage.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -33,6 +33,7 @@ const SAVE_PATH = path.join(__dirname, 'test_saves/test-save-everything-unlocked
 fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
 
 const PORT = process.env.PLAYTEST_PORT ?? '3200';
+const failedChecks = countFailedChecks();
 const BASE = `http://localhost:${PORT}`;
 const HARD_TIMEOUT_MS = 90_000;
 
@@ -440,7 +441,8 @@ async function main() {
   consoleErrors.forEach((e) => console.log('  -', e));
   console.log(`\nScreenshots: ${SCREENSHOT_DIR}`);
   clearTimeout(hardKill);
-  process.exit(consoleErrors.length > 0 ? 1 : 0);
+  console.log(`Failed checks: ${failedChecks()}`);
+  process.exit(consoleErrors.length > 0 || failedChecks() > 0 ? 1 : 0);
 }
 
 main().catch((e) => {
